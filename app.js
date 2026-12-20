@@ -14,7 +14,9 @@ const main = document.getElementById("main");
 // ---------- helpers ----------
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const pill = (s) => `<span class="pill ${esc(s)}">${esc(String(s).replace("_", " "))}</span>`;
+const PILL_COLORS = { sent: "background:#d9fbe9;color:#059669", failed: "background:#fee4e4;color:#dc2626" };
+const pill = (s) => `<span class="pill ${esc(s)}" style="${PILL_COLORS[s] ?? ""}">${esc(String(s).replace("_", " "))}</span>`;
+const fmt = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "");
 const daysLeft = (iso) => Math.max(0, Math.ceil((new Date(iso) - Date.now()) / 86400000));
 const notice = (msg) => `<div class="notice">${esc(msg)}</div>`;
 
@@ -24,6 +26,7 @@ async function api(action, body = {}) {
   if (error) {
     let msg = error.message;
     try { msg = (await error.context.json()).error || msg; } catch {}
+    if (/failed to send a request/i.test(msg)) msg = "Can't reach the server right now. (Founder: check the \"api\" Edge Function is deployed and see Setup check on your dashboard.)";
     throw new Error(msg);
   }
   return data;
@@ -86,10 +89,26 @@ function ChatBox(el, token, who) {
         ${token || who ? "" : `<div class="row who"><input name="company" placeholder="Company name" required><input name="email" type="email" placeholder="Work email" required></div>`}
         <textarea name="message" style="min-height:70px" placeholder="Type your message…" required></textarea>
         <div class="err small"></div>
-        <div class="right"><button type="submit">Send</button><button type="button" class="ghost" data-done hidden>Send to founder</button></div>
+        <input type="file" multiple hidden accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.ppt,.pptx">
+        <div class="small muted" data-hint>After your first message you can attach screenshots, sample documents or spreadsheets.</div>
+        <div class="right"><button type="button" class="ghost" data-attach hidden>Attach files</button><button type="submit">Send</button><button type="button" class="ghost" data-done hidden>Send to founder</button></div>
       </form>
     </div>`;
   const log = $(".chat-log", el), form = $("form", el), err = $(".err", el), done = $("[data-done]", el);
+  const attachBtn = $("[data-attach]", el), picker = $("input[type=file]", el);
+  attachBtn.onclick = () => picker.click();
+  picker.onchange = () => busy(attachBtn, "Uploading…", async () => {
+    for (const file of picker.files) {
+      if (file.size > 15 * 1024 * 1024) throw new Error(`${file.name} is over 15 MB.`);
+      const { path, token: t } = await api("upload_url", { chatId, name: file.name, type: file.type, size: file.size });
+      const { error } = await sb.storage.from("request-files").uploadToSignedUrl(path, t, file, { contentType: file.type || undefined });
+      if (error) throw error;
+      await api("attach", { chatId, file: { path, name: file.name, type: file.type, size: file.size } });
+      add("user", `📎 ${file.name}`);
+    }
+    picker.value = "";
+    add("assistant", "Got your file. Add a note about what it shows, or press Send to founder when you're done.");
+  }, err);
   const add = (role, text) => { log.insertAdjacentHTML("beforeend", `<div class="bubble ${role}">${esc(text)}</div>`); log.scrollTop = log.scrollHeight; };
   form.onsubmit = (e) => {
     e.preventDefault();
@@ -100,7 +119,7 @@ function ChatBox(el, token, who) {
         const r = await api("chat", { chatId, token, company: who?.company ?? f.get("company"), email: who?.email ?? f.get("email"), message });
         chatId = r.chatId; add("assistant", r.reply);
         const whoRow = $(".who", el); if (whoRow) whoRow.remove();
-        done.hidden = false;
+        done.hidden = false; attachBtn.hidden = false; $("[data-hint]", el).hidden = true;
       } catch (e) { log.lastElementChild.remove(); form.message.value = message; throw e; }
     }, err);
   };
@@ -201,7 +220,7 @@ async function consolePage() {
     $("#switch").onclick = async () => { await sb.auth.signOut(); location.reload(); };
     return;
   }
-  renderNav([["#overview", "Overview"], ["#prospects", "Prospects"], ["#chats", "Requests"], ["#tools", "Tools"]], user);
+  renderNav([["#overview", "Overview"], ["#prospects", "Prospects"], ["#outreach", "Outreach"], ["#chats", "Requests"], ["#tools", "Tools"]], user);
   window.onhashchange = route;
   route();
 }
@@ -209,7 +228,7 @@ async function consolePage() {
 function route() {
   const [view, a, b, c] = (location.hash.slice(1) || "overview").split("/");
   main.innerHTML = `<p class="muted">Loading…</p>`;
-  const views = { overview, prospects: () => prospects(a), chats, chat: () => chatDetail(a), tools, tool: () => toolDetail(a, b === "test" ? c : null) };
+  const views = { overview, prospects: () => prospects(a), prospect: () => prospectDetail(a), outreach, chats, chat: () => chatDetail(a), tools, tool: () => toolDetail(a, b === "test" ? c : null) };
   (views[view] ?? overview)().catch((e) => (main.innerHTML = notice(e.message)));
 }
 
@@ -218,9 +237,28 @@ async function overview() {
   const { count } = await sb.from("chats").select("id", { count: "exact", head: true }).not("completed_at", "is", null);
   const n = Object.fromEntries(STAGES.map((s) => [s, 0]));
   (data ?? []).forEach((p) => n[p.status]++);
+  const { data: emails } = await sb.from("outreach_emails").select("status");
+  const e = { sent: 0, failed: 0, replied: 0, not_interested: 0 };
+  (emails ?? []).forEach((x) => (e[x.status] = (e[x.status] ?? 0) + 1));
   main.innerHTML = `<h1>Pipeline</h1><div class="stats">
     ${STAGES.map((s) => `<a class="card" href="#prospects/${s}"><span class="small muted">${s.replace("_", " ")}</span><b>${n[s]}</b></a>`).join("")}
-    <a class="card" href="#chats"><span class="small muted">requests sent</span><b>${count ?? 0}</b></a></div>`;
+    <a class="card" href="#chats"><span class="small muted">requests sent</span><b>${count ?? 0}</b></a></div>
+    <h2>Outreach</h2><div class="stats">
+      <a class="card" href="#outreach"><span class="small muted">emails sent</span><b>${e.sent + e.replied + e.not_interested}</b></a>
+      <a class="card" href="#outreach"><span class="small muted">replies</span><b>${e.replied}</b></a>
+      <a class="card" href="#outreach"><span class="small muted">failed</span><b>${e.failed}</b></a>
+    </div>
+    <h2>Setup check</h2><div class="card" id="health"><span class="muted small">Checking your server…</span></div>`;
+  try {
+    const h = await api("health");
+    const missing = Object.entries(h).filter(([, ok]) => !ok).map(([k]) => k);
+    $("#health").innerHTML = `<b>Server is running.</b> ` + (missing.length
+      ? `<span class="err">Missing secrets:</span> ${missing.map((k) => `<code>${k}</code>`).join(" ")}<p class="small muted" style="margin:8px 0 0">Add them in Supabase → Edge Functions → Secrets. Features that need a missing key won't work until it's added.</p>`
+      : `All keys are set.`);
+  } catch (err) {
+    $("#health").innerHTML = `<span class="err">Can't reach the "api" Edge Function.</span>
+      <p class="small" style="margin:8px 0 0">In Supabase → Edge Functions: check a function named exactly <code>api</code> is deployed, and that "Verify JWT" is off. Error: ${esc(err.message)}</p>`;
+  }
 }
 
 async function prospects(status) {
@@ -239,6 +277,7 @@ async function prospects(status) {
         <label class="small"><input type="checkbox" name="sources" value="directory"> Directories</label>
         <button>Run</button>
       </div><div class="err small"></div></form>
+    <details class="card" id="runs"><summary>Scouting history</summary><div class="small muted" style="margin-top:8px">Loading…</div></details>
     <details class="card"><summary>Add a company by hand</summary>
       <form id="add" class="row" style="margin-top:10px">
         <input name="company_name" placeholder="Company" required><input name="website" placeholder="https://…">
@@ -252,13 +291,19 @@ async function prospects(status) {
     <table><thead><tr><th></th><th>Company</th><th>Industry</th><th>Email</th><th>Source</th><th>Signal</th><th>Emails</th><th>Status</th><th></th></tr></thead>
     <tbody>${(rows ?? []).map((p) => `<tr>
       <td>${p.status === "new" && p.contact_email ? `<input type="checkbox" class="pick" value="${p.id}">` : ""}</td>
-      <td>${p.website ? `<a href="${esc(p.website)}" target="_blank" rel="noopener">${esc(p.company_name)}</a>` : esc(p.company_name)}</td>
+      <td><a href="#prospect/${p.id}">${esc(p.company_name)}</a></td>
       <td>${esc(p.industry)}</td><td class="small">${esc(p.contact_email) || `<span class="muted">none</span>`}</td>
       <td class="small">${esc(p.source)}</td><td class="small" style="min-width:220px;max-width:320px">${esc(p.signal)}</td>
       <td>${p.outreach_emails?.[0]?.count ?? 0}</td><td>${pill(p.status)}</td>
       <td style="white-space:nowrap">${p.status === "contacted" ? `<button class="ghost small" data-mark="replied" data-id="${p.id}">Replied</button> <button class="ghost small" data-mark="not_interested" data-id="${p.id}">Not interested</button>` : ""}</td>
     </tr>`).join("")}</tbody></table>`;
 
+  sb.from("scout_runs").select("*").order("created_at", { ascending: false }).limit(20).then(({ data: runs }) => {
+    $("#runs div").outerHTML = runs?.length
+      ? `<table style="margin-top:10px;box-shadow:none"><thead><tr><th>When</th><th>Industry</th><th>Location</th><th>Sources</th><th>Found</th><th>Added</th></tr></thead><tbody>
+        ${runs.map((r) => `<tr><td class="small">${fmt(r.created_at)}</td><td>${esc(r.industry)}</td><td>${esc(r.location)}</td><td class="small">${esc((r.sources ?? []).join(", "))}</td><td>${r.found}</td><td>${r.added}</td></tr>`).join("")}</tbody></table>`
+      : `<p class="small muted">No scouting runs yet.</p>`;
+  });
   $("#scout").onsubmit = (e) => {
     e.preventDefault();
     const f = new FormData(e.target);
@@ -292,6 +337,90 @@ async function prospects(status) {
   }));
 }
 
+async function prospectDetail(id) {
+  const { data: p } = await sb.from("prospects").select("*").eq("id", id).maybeSingle();
+  if (!p) return (main.innerHTML = notice("Prospect not found."));
+  const [{ data: emails }, { data: reqs }, { data: access }] = await Promise.all([
+    sb.from("outreach_emails").select("*").eq("prospect_id", id).order("sent_at", { ascending: false }),
+    sb.from("chats").select("id, created_at, completed_at").eq("prospect_id", id).order("created_at", { ascending: false }),
+    sb.from("tool_access").select("*, tools(name)").eq("prospect_id", id),
+  ]);
+  const field = (k, label, type = "text") => `<label style="display:grid;gap:4px"><span class="small muted">${label}</span><input name="${k}" type="${type}" value="${esc(p[k])}"></label>`;
+  main.innerHTML = `<p class="small"><a href="#prospects">← Prospects</a></p>
+    <h1>${esc(p.company_name)} ${pill(p.status)}</h1>
+    <p class="muted small">Source: ${esc(p.source)} · added ${fmt(p.created_at)}</p>
+    <form id="edit" class="card" style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
+      ${field("company_name", "Company")}${field("website", "Website")}${field("industry", "Industry")}${field("contact_email", "Email", "email")}
+      <label style="display:grid;gap:4px"><span class="small muted">Status</span><select name="status">${STAGES.map((s) => `<option ${s === p.status ? "selected" : ""} value="${s}">${s.replace("_", " ")}</option>`).join("")}</select></label>
+      <label style="display:grid;gap:4px;grid-column:1/-1"><span class="small muted">Signal (why they're a fit)</span><textarea name="signal" style="min-height:70px">${esc(p.signal)}</textarea></label>
+      <div class="right" style="grid-column:1/-1"><button type="button" class="ghost" id="del">Delete</button><button>Save</button></div>
+    </form>
+    <h2>Write an email</h2>
+    <div class="card" id="composer">
+      <p class="small muted" style="margin-top:0">Claude drafts it from the signal. You can edit everything before it goes out.</p>
+      <button id="draft" ${p.contact_email ? "" : "disabled"}>${p.contact_email ? "Draft an email" : "Add an email address first"}</button>
+      <div class="err small"></div>
+    </div>
+    <h2>Emails (${emails?.length ?? 0})</h2>
+    ${(emails ?? []).map((m) => `<details class="card"><summary>${pill(m.status)} <b>${esc(m.subject)}</b> <span class="small muted">· ${m.step ? `follow-up ${m.step}` : "first email"} · ${fmt(m.sent_at)}</span></summary>
+      ${m.error ? `<p class="err small">${esc(m.error)}</p>` : ""}<div class="small" style="white-space:pre-wrap;margin-top:10px">${esc(m.body)}</div></details>`).join("") || `<p class="muted small">No emails yet.</p>`}
+    <h2>Requests</h2>
+    ${(reqs ?? []).map((c) => `<a class="card" style="display:block" href="#chat/${c.id}">${c.completed_at ? pill("sent") : `<span class="pill trial">in progress</span>`} <span class="small muted">${fmt(c.created_at)}</span></a>`).join("") || `<p class="muted small">No requests yet.</p>`}
+    <h2>Tools</h2>
+    ${(access ?? []).map((a) => `<div class="card"><b>${esc(a.tools?.name)}</b> ${pill(a.status)} <a class="small" href="#tool/${a.tool_id}">Manage</a></div>`).join("") || `<p class="muted small">No tools yet.</p>`}`;
+
+  $("#edit").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    for (const k in f) f[k] = f[k].trim() || null;
+    if (f.contact_email) f.contact_email = f.contact_email.toLowerCase();
+    const { error } = await sb.from("prospects").update(f).eq("id", id);
+    if (error) alert(error.message); else prospectDetail(id);
+  };
+  $("#del").onclick = async () => {
+    if (!confirm(`Delete ${p.company_name} and its emails and requests?`)) return;
+    const { error } = await sb.from("prospects").delete().eq("id", id);
+    if (error) alert(error.message); else location.hash = "#prospects";
+  };
+  $("#draft").onclick = (e) => busy(e.target, "Drafting…", async () => {
+    const d = await api("draft", { prospectId: id });
+    $("#composer").innerHTML = `<form style="display:grid;gap:10px">
+      <input name="subject" value="${esc(d.subject)}" required>
+      <textarea name="body" style="min-height:260px" required>${esc(d.body)}</textarea>
+      <div class="right"><button type="button" class="ghost" id="cancel">Cancel</button><button>Send this email</button></div><div class="err small"></div></form>`;
+    $("#cancel").onclick = () => prospectDetail(id);
+    const form = $("#composer form");
+    form.onsubmit = (ev) => {
+      ev.preventDefault();
+      busy($("button:not(.ghost)", form), "Sending…", async () => {
+        await api("send_one", { prospectId: id, subject: form.subject.value, body: form.body.value });
+        await prospectDetail(id);
+      }, $(".err", form));
+    };
+  }, $("#composer .err"));
+}
+
+async function outreach() {
+  const { data: emails, error } = await sb.from("outreach_emails").select("*, prospects(company_name)").order("sent_at", { ascending: false }).limit(300);
+  if (error) throw error;
+  main.innerHTML = `<h1>Outreach</h1><div id="msg"></div>
+    <div class="card row" style="align-items:center">
+      <span class="muted small" style="flex:1">Follow-ups go to prospects who haven't replied after a few days, up to 2 per company. Send the due ones now, or let the daily schedule do it.</span>
+      <button id="fu">Send due follow-ups now</button>
+    </div>
+    <table><thead><tr><th>Sent</th><th>Company</th><th>Email</th><th>Subject</th><th>Status</th></tr></thead><tbody>
+    ${(emails ?? []).map((m) => `<tr>
+      <td class="small" style="white-space:nowrap">${fmt(m.sent_at)}</td>
+      <td><a href="#prospect/${m.prospect_id}">${esc(m.prospects?.company_name ?? "—")}</a></td>
+      <td class="small">${m.step ? `Follow-up ${m.step}` : "First"}</td>
+      <td><details><summary>${esc(m.subject)}</summary><div class="small" style="white-space:pre-wrap;margin-top:8px">${esc(m.body)}</div></details>${m.error ? `<div class="err small">${esc(m.error)}</div>` : ""}</td>
+      <td>${pill(m.status)}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">No emails yet.</td></tr>`}</tbody></table>`;
+  $("#fu").onclick = (e) => busy(e.target, "Sending…", async () => {
+    const r = await api("followups");
+    await outreach(); $("#msg").innerHTML = notice(`Sent ${r.sent} follow-ups.`);
+  }, null);
+}
+
 async function chats() {
   const { data, error } = await sb.from("chats").select("id, summary, transcript, created_at, completed_at, prospects(company_name, contact_email)")
     .order("created_at", { ascending: false }).limit(200);
@@ -315,7 +444,18 @@ async function chatDetail(id) {
     <p class="muted small">${esc(p.contact_email)} ${p.website ? `· <a href="${esc(p.website)}" target="_blank" rel="noopener">${esc(p.website)}</a>` : ""}</p>
     <h2>Build brief</h2><div class="card" style="white-space:pre-wrap">${esc(c.summary || "Not sent yet — the customer hasn't pressed Send to founder.")}</div>
     <p class="small">Next: add the tool to the Edge Function, publish it on <a href="#tools">Tools</a>, then start a trial for this company.</p>
+    <h2>Files (${(c.files ?? []).length})</h2><div id="files" class="card">${(c.files ?? []).length ? "Loading…" : `<span class="muted small">No files attached.</span>`}</div>
     <h2>Transcript</h2>${(c.transcript ?? []).map((t) => `<div class="bubble ${t.role}">${esc(t.content)}</div>`).join("")}`;
+  if ((c.files ?? []).length) {
+    const items = await Promise.all(c.files.map(async (f) => {
+      const { data } = await sb.storage.from("request-files").createSignedUrl(f.path, 3600);
+      const url = data?.signedUrl ?? "#";
+      return `<a href="${esc(url)}" target="_blank" rel="noopener" class="card" style="display:grid;gap:6px;margin:0;padding:12px;font-weight:600">
+        ${f.type?.startsWith("image/") ? `<img src="${esc(url)}" alt="" style="width:100%;height:140px;object-fit:cover;border-radius:10px">` : `<span style="font-size:28px">📄</span>`}
+        <span class="small" style="word-break:break-all">${esc(f.name)}</span><span class="small muted">${Math.ceil((f.size || 0) / 1024)} KB</span></a>`;
+    }));
+    $("#files").outerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px">${items.join("")}</div>`;
+  }
 }
 
 async function tools() {
