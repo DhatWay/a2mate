@@ -3,9 +3,13 @@
 const SUPABASE_URL = "https://reukdoxtagehqyjoosur.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_pRnokhU182kIuuYvoWR9Dg_Pu--NbfL";
 
-const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-const main = document.getElementById("main");
 const page = document.body.dataset.page;
+// The founder dashboard and the customer pages keep separate sign-ins, so you can be
+// signed in as the founder in one tab and as a customer in another, in the same browser.
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: { storageKey: page === "console" ? "a2mate-founder" : "a2mate-customer" },
+});
+const main = document.getElementById("main");
 
 // ---------- helpers ----------
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -27,9 +31,21 @@ async function api(action, body = {}) {
 
 async function me() {
   const { data } = await sb.auth.getSession();
+  watchAccount(data.session?.user.id ?? null);
   if (!data.session) return null;
   const { data: row } = await sb.from("users").select("*").eq("id", data.session.user.id).maybeSingle();
   return row;
+}
+
+// One browser holds one sign-in. If another tab signs in as someone else (or signs out),
+// reload this page so it never shows one account's page with another account's data.
+let watching = false;
+function watchAccount(userId) {
+  if (watching) return;
+  watching = true;
+  sb.auth.onAuthStateChange((_event, session) => {
+    if ((session?.user.id ?? null) !== userId) location.reload();
+  });
 }
 
 // Run an async action on a button, showing a busy label and any error.
@@ -43,12 +59,13 @@ async function busy(btn, label, fn, errEl) {
 
 // ---------- nav, install button, service worker ----------
 let installEvent = null;
-function renderNav(links, signedIn) {
+function renderNav(links, user) {
+  const signedIn = !!user;
   document.getElementById("nav").innerHTML = `
     <a href="index.html" class="brand"><img src="logo.png" alt="Ä2mate"></a>
     ${links.map(([href, label]) => `<a href="${href}">${label}</a>`).join("")}
     <button class="ghost small" id="install" hidden>Install app</button>
-    ${signedIn ? `<button class="ghost small" id="signout">Sign out</button>` : `<a href="app.html#signin">Sign in</a><a href="app.html#signup">Create account</a>`}`;
+    ${signedIn ? `<span class="small who-tag">${esc(user.email)} · ${user.role === "founder" ? "founder" : "customer"}</span><button class="ghost small" id="signout">Sign out</button>` : `<a href="app.html#signin">Sign in</a><a href="app.html#signup">Create account</a>`}`;
   $("#install").hidden = !installEvent;
   $("#install").onclick = async () => { await installEvent.prompt(); installEvent = null; $("#install").hidden = true; };
   if (signedIn) $("#signout").onclick = async () => { await sb.auth.signOut(); location.href = "index.html"; };
@@ -60,13 +77,13 @@ window.addEventListener("beforeinstallprompt", (e) => {
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 // ---------- chat box (intake) ----------
-function ChatBox(el, token) {
+function ChatBox(el, token, who) {
   let chatId = null;
   el.innerHTML = `
     <div class="card">
       <div class="chat-log"><div class="bubble assistant">Hi! In your own words, what's a task your team does by hand that you'd like a tool for?</div></div>
       <form style="display:grid;gap:8px;margin-top:8px">
-        ${token ? "" : `<div class="row who"><input name="company" placeholder="Company name" required><input name="email" type="email" placeholder="Work email" required></div>`}
+        ${token || who ? "" : `<div class="row who"><input name="company" placeholder="Company name" required><input name="email" type="email" placeholder="Work email" required></div>`}
         <textarea name="message" style="min-height:70px" placeholder="Type your message…" required></textarea>
         <div class="err small"></div>
         <div class="right"><button type="submit">Send</button><button type="button" class="ghost" data-done hidden>Send to founder</button></div>
@@ -80,9 +97,9 @@ function ChatBox(el, token) {
     busy($("[type=submit]", form), "…", async () => {
       add("user", message); form.message.value = "";
       try {
-        const r = await api("chat", { chatId, token, company: f.get("company"), email: f.get("email"), message });
+        const r = await api("chat", { chatId, token, company: who?.company ?? f.get("company"), email: who?.email ?? f.get("email"), message });
         chatId = r.chatId; add("assistant", r.reply);
-        const who = $(".who", el); if (who) who.remove();
+        const whoRow = $(".who", el); if (whoRow) whoRow.remove();
         done.hidden = false;
       } catch (e) { log.lastElementChild.remove(); form.message.value = message; throw e; }
     }, err);
@@ -124,8 +141,15 @@ function ToolRunner(el, spec, prospectId) {
 // HOME (landing + chat)
 // =====================================================================
 async function home() {
-  renderNav([], !!(await me()));
+  const user = await me();
+  renderNav(user?.role === "client" ? [["app.html#", "My tools"]] : user ? [["console.html", "Dashboard"]] : [], user);
   const token = new URLSearchParams(location.search).get("p");
+  // A signed-in customer's request is linked to the company in their profile.
+  let who = null;
+  if (user?.role === "client" && user.prospect_id) {
+    const { data: c } = await sb.from("prospects").select("company_name").eq("id", user.prospect_id).maybeSingle();
+    who = { email: user.email, company: c?.company_name ?? "" };
+  }
   main.innerHTML = `
     <section class="hero">
       <span class="eyebrow">Custom automation, built for you</span>
@@ -146,14 +170,14 @@ async function home() {
     <div class="chat-widget"><div class="panel" id="widget" hidden></div><button id="toggle">Tell us what to build</button></div>`;
   const openChat = () => {
     const s = $("#chat");
-    if (s.hidden) { s.hidden = false; ChatBox($("#chatbox"), token); }
+    if (s.hidden) { s.hidden = false; ChatBox($("#chatbox"), token, who); }
     s.scrollIntoView({ behavior: "smooth" });
   };
   $("#start").onclick = openChat;
   if (token || location.hash === "#chat") openChat();
   $("#toggle").onclick = () => {
     const w = $("#widget");
-    if (!w.innerHTML) ChatBox(w, token);
+    if (!w.innerHTML) ChatBox(w, token, who);
     w.hidden = !w.hidden;
     $("#toggle").textContent = w.hidden ? "Tell us what to build" : "Close";
   };
@@ -168,9 +192,16 @@ const specs = async () => (SPECS ??= await api("specs"));
 
 async function consolePage() {
   const user = await me();
-  if (!user) return (location.href = "app.html");
-  if (user.role !== "founder") return (location.href = "app.html");
-  renderNav([["#overview", "Overview"], ["#prospects", "Prospects"], ["#chats", "Chats"], ["#tools", "Tools"]], true);
+  if (!user) return loginView("founder");
+  if (user.role !== "founder") {
+    renderNav([], user);
+    main.innerHTML = `<div class="card center"><h1>Founder dashboard</h1>
+      <p><b>${esc(user.email)}</b> is a customer account, so it can't open the dashboard. Sign out here and sign in with your founder email.</p>
+      <button id="switch">Sign out</button></div>`;
+    $("#switch").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+    return;
+  }
+  renderNav([["#overview", "Overview"], ["#prospects", "Prospects"], ["#chats", "Requests"], ["#tools", "Tools"]], user);
   window.onhashchange = route;
   route();
 }
@@ -189,7 +220,7 @@ async function overview() {
   (data ?? []).forEach((p) => n[p.status]++);
   main.innerHTML = `<h1>Pipeline</h1><div class="stats">
     ${STAGES.map((s) => `<a class="card" href="#prospects/${s}"><span class="small muted">${s.replace("_", " ")}</span><b>${n[s]}</b></a>`).join("")}
-    <a class="card" href="#chats"><span class="small muted">completed chats</span><b>${count ?? 0}</b></a></div>`;
+    <a class="card" href="#chats"><span class="small muted">requests sent</span><b>${count ?? 0}</b></a></div>`;
 }
 
 async function prospects(status) {
@@ -262,12 +293,18 @@ async function prospects(status) {
 }
 
 async function chats() {
-  const { data } = await sb.from("chats").select("id, summary, completed_at, prospects(company_name, contact_email)")
-    .not("completed_at", "is", null).order("completed_at", { ascending: false });
-  main.innerHTML = `<h1>Completed chats</h1>${(data ?? []).map((c) => `
-    <a class="card" href="#chat/${c.id}" style="display:block;color:inherit">
-      <b>${esc(c.prospects?.company_name ?? "Unknown")}</b> <span class="small muted">${esc(c.prospects?.contact_email)} · ${new Date(c.completed_at).toLocaleString()}</span>
-      <p class="small muted" style="white-space:pre-wrap;margin:6px 0 0">${esc((c.summary ?? "").slice(0, 300))}</p></a>`).join("") || `<p class="muted">No completed chats yet.</p>`}`;
+  const { data, error } = await sb.from("chats").select("id, summary, transcript, created_at, completed_at, prospects(company_name, contact_email)")
+    .order("created_at", { ascending: false }).limit(200);
+  if (error) throw error;
+  main.innerHTML = `<h1>Requests</h1>
+    <p class="muted small">Every chat from a customer or visitor. "Sent" means they pressed Send to founder and a build brief is ready.</p>
+    ${(data ?? []).map((c) => {
+      const preview = c.summary || (c.transcript ?? []).find((t) => t.role === "user")?.content || "";
+      return `<a class="card" href="#chat/${c.id}" style="display:block;color:inherit">
+        <b>${esc(c.prospects?.company_name ?? "Unknown")}</b> ${c.completed_at ? pill("sent") : `<span class="pill trial">in progress</span>`}
+        <span class="small muted">${esc(c.prospects?.contact_email)} · ${new Date(c.completed_at || c.created_at).toLocaleString()}</span>
+        <p class="small muted" style="white-space:pre-wrap;margin:6px 0 0">${esc(preview.slice(0, 300))}</p></a>`;
+    }).join("") || `<p class="muted">No requests yet.</p>`}`;
 }
 
 async function chatDetail(id) {
@@ -276,7 +313,7 @@ async function chatDetail(id) {
   const p = c.prospects ?? {};
   main.innerHTML = `<h1>${esc(p.company_name ?? "Chat")}</h1>
     <p class="muted small">${esc(p.contact_email)} ${p.website ? `· <a href="${esc(p.website)}" target="_blank" rel="noopener">${esc(p.website)}</a>` : ""}</p>
-    <h2>Build brief</h2><div class="card" style="white-space:pre-wrap">${esc(c.summary || "—")}</div>
+    <h2>Build brief</h2><div class="card" style="white-space:pre-wrap">${esc(c.summary || "Not sent yet — the customer hasn't pressed Send to founder.")}</div>
     <p class="small">Next: add the tool to the Edge Function, publish it on <a href="#tools">Tools</a>, then start a trial for this company.</p>
     <h2>Transcript</h2>${(c.transcript ?? []).map((t) => `<div class="bubble ${t.role}">${esc(t.content)}</div>`).join("")}`;
 }
@@ -354,8 +391,15 @@ async function toolDetail(id, testProspect) {
 async function appPage() {
   const user = await me();
   if (!user) return loginView();
-  if (user.role === "founder") return (location.href = "console.html");
-  renderNav([["app.html#", "My tools"], ["app.html#profile", "Profile"]], true);
+  if (user.role === "founder") {
+    renderNav([["console.html", "Dashboard"]], user);
+    main.innerHTML = `<div class="card center"><h1>Customer area</h1>
+      <p>You're signed in here with your founder account. Your dashboard is separate: <a href="console.html">open the founder dashboard</a>.
+      To test as a customer, sign out here and sign in with a customer email.</p><button id="switch">Sign out</button></div>`;
+    $("#switch").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+    return;
+  }
+  renderNav([["app.html#", "My tools"], ["index.html#chat", "Request a tool"], ["app.html#profile", "Profile"]], user);
   // New customers create their profile (name + company) before anything else.
   if (!user.prospect_id) return profileView(user, true);
   window.onhashchange = () => clientRoute(user);
@@ -423,15 +467,16 @@ async function clientRoute(user) {
 }
 
 function loginView(mode = location.hash === "#signup" ? "signup" : "signin") {
-  renderNav([], false);
-  const signup = mode === "signup";
+  renderNav([], null);
+  const signup = mode === "signup", founder = mode === "founder";
   main.innerHTML = `<div class="card center">
-    <h1>${signup ? "Create your account" : "Sign in"}</h1>
+    <h1>${signup ? "Create your account" : founder ? "Founder sign-in" : "Sign in"}</h1>
     <p class="muted small">${signup ? "Enter your work email. We'll send a link to finish setting up your account." : "We'll email you a sign-in link. No password needed."}</p>
     <form style="display:grid;gap:10px"><input type="email" name="email" placeholder="you@company.com" required>
     <button>${signup ? "Create account" : "Email me a link"}</button><div class="err small"></div></form>
-    <p class="small" style="margin:14px 0 0">${signup ? `Already have an account? <a href="#signin" data-mode="signin">Sign in</a>` : `New here? <a href="#signup" data-mode="signup">Create an account</a>`}</p></div>`;
-  $("[data-mode]", main).onclick = (e) => { e.preventDefault(); loginView(e.target.dataset.mode); };
+    <p class="small" style="margin:14px 0 0">${founder ? `Customer? <a href="app.html">Sign in here</a>` : signup ? `Already have an account? <a href="#signin" data-mode="signin">Sign in</a>` : `New here? <a href="#signup" data-mode="signup">Create an account</a>`}</p></div>`;
+  const modeLink = $("[data-mode]", main);
+  if (modeLink) modeLink.onclick = (e) => { e.preventDefault(); loginView(e.target.dataset.mode); };
   const form = $("form", main);
   form.onsubmit = (e) => {
     e.preventDefault();
