@@ -48,7 +48,7 @@ function renderNav(links, signedIn) {
     <a href="index.html" class="brand"><img src="logo.png" alt="Ä2mate"></a>
     ${links.map(([href, label]) => `<a href="${href}">${label}</a>`).join("")}
     <button class="ghost small" id="install" hidden>Install app</button>
-    ${signedIn ? `<button class="ghost small" id="signout">Sign out</button>` : `<a href="app.html">Sign in</a>`}`;
+    ${signedIn ? `<button class="ghost small" id="signout">Sign out</button>` : `<a href="app.html#signin">Sign in</a><a href="app.html#signup">Create account</a>`}`;
   $("#install").hidden = !installEvent;
   $("#install").onclick = async () => { await installEvent.prompt(); installEvent = null; $("#install").hidden = true; };
   if (signedIn) $("#signout").onclick = async () => { await sb.auth.signOut(); location.href = "index.html"; };
@@ -355,14 +355,46 @@ async function appPage() {
   const user = await me();
   if (!user) return loginView();
   if (user.role === "founder") return (location.href = "console.html");
-  renderNav([["app.html", "My tools"]], true);
-  if (!user.prospect_id) return (main.innerHTML = notice("Your account isn't linked to a company yet. The founder will set this up."));
+  renderNav([["app.html#", "My tools"], ["app.html#profile", "Profile"]], true);
+  // New customers create their profile (name + company) before anything else.
+  if (!user.prospect_id) return profileView(user, true);
   window.onhashchange = () => clientRoute(user);
   clientRoute(user);
 }
 
+async function profileView(user, isNew) {
+  let company = {};
+  if (user.prospect_id) company = (await sb.from("prospects").select("*").eq("id", user.prospect_id).maybeSingle()).data ?? {};
+  main.innerHTML = `<div class="card" style="max-width:620px;margin:0 auto">
+    <h1>${isNew ? "Create your profile" : "Your profile"}</h1>
+    ${isNew ? `<p class="muted">Tell us who you are and which company you're with. You'll only do this once.</p>` : ""}
+    <form style="display:grid;gap:12px">
+      <label style="display:grid;gap:4px"><span class="small muted">Your name</span><input name="full_name" required value="${esc(user.full_name)}"></label>
+      <label style="display:grid;gap:4px"><span class="small muted">Email</span><input value="${esc(user.email)}" disabled style="background:var(--soft);color:var(--muted)"></label>
+      <label style="display:grid;gap:4px"><span class="small muted">Phone (optional)</span><input name="phone" type="tel" value="${esc(user.phone)}"></label>
+      <label style="display:grid;gap:4px"><span class="small muted">Company name</span><input name="company" required value="${esc(company.company_name)}"></label>
+      <label style="display:grid;gap:4px"><span class="small muted">Company website (optional)</span><input name="website" placeholder="https://…" value="${esc(company.website)}"></label>
+      <label style="display:grid;gap:4px"><span class="small muted">Industry (optional)</span><input name="industry" placeholder="e.g. dental clinic, logistics" value="${esc(company.industry)}"></label>
+      <div><button type="submit">${isNew ? "Create profile" : "Save"}</button></div>
+      <div class="err small"></div>
+    </form></div>`;
+  const form = $("form", main);
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(form));
+    busy($("button", form), "Saving…", async () => {
+      const { error } = await sb.rpc("save_profile", {
+        p_full_name: f.full_name, p_phone: f.phone, p_company: f.company, p_website: f.website, p_industry: f.industry,
+      });
+      if (error) throw error;
+      location.replace("app.html");
+    }, $(".err", form));
+  };
+}
+
 async function clientRoute(user) {
   const [view, slug] = location.hash.slice(1).split("/");
+  if (view === "profile") return profileView(user, false);
   const { data: rows } = await sb.from("tool_access").select("*, tools(*)").eq("prospect_id", user.prospect_id);
   const active = (a) => a.status === "subscribed" || (a.status === "trial" && new Date(a.trial_ends_at) > Date.now());
 
@@ -385,26 +417,31 @@ async function clientRoute(user) {
         ${active(a) ? `<a href="#tool/${esc(a.tools.slug)}"><button>Open</button></a>` : ""}
         ${a.status !== "subscribed" ? `<button class="ghost" data-pay="checkout" data-slug="${esc(a.tools.slug)}">It works — subscribe</button>`
           : `<button class="ghost" data-pay="portal" data-slug="${esc(a.tools.slug)}">Billing</button>`}
-      </div></div></div>`).join("") || `<p class="muted">No tools yet.</p>`}`;
+      </div></div></div>`).join("") || `<div class="card"><b>No tools yet.</b><p class="muted small" style="margin:6px 0 0">Tell us what you'd like built and we'll set up your free trial. <a href="index.html#chat">Start the conversation</a></p></div>`}`;
   document.querySelectorAll("[data-pay]").forEach((b) => (b.onclick = () =>
     busy(b, "Opening…", async () => { location.href = (await api(b.dataset.pay, { slug: b.dataset.slug })).url; }, $("#err"))));
 }
 
-function loginView() {
+function loginView(mode = location.hash === "#signup" ? "signup" : "signin") {
   renderNav([], false);
-  main.innerHTML = `<div class="card center"><h1>Sign in</h1>
+  const signup = mode === "signup";
+  main.innerHTML = `<div class="card center">
+    <h1>${signup ? "Create your account" : "Sign in"}</h1>
+    <p class="muted small">${signup ? "Enter your work email. We'll send a link to finish setting up your account." : "We'll email you a sign-in link. No password needed."}</p>
     <form style="display:grid;gap:10px"><input type="email" name="email" placeholder="you@company.com" required>
-    <button>Email me a link</button><div class="err small"></div></form></div>`;
+    <button>${signup ? "Create account" : "Email me a link"}</button><div class="err small"></div></form>
+    <p class="small" style="margin:14px 0 0">${signup ? `Already have an account? <a href="#signin" data-mode="signin">Sign in</a>` : `New here? <a href="#signup" data-mode="signup">Create an account</a>`}</p></div>`;
+  $("[data-mode]", main).onclick = (e) => { e.preventDefault(); loginView(e.target.dataset.mode); };
   const form = $("form", main);
   form.onsubmit = (e) => {
     e.preventDefault();
     busy($("button", form), "Sending…", async () => {
       const { error } = await sb.auth.signInWithOtp({
         email: form.email.value.trim(),
-        options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: false },
+        options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: signup },
       });
-      if (error) throw error;
-      main.innerHTML = `<div class="card center"><h1>Check your inbox</h1><p>We sent you a sign-in link.</p></div>`;
+      if (error) throw new Error(!signup && /sign ?ups? not allowed|not found/i.test(error.message) ? "No account found for that email. Create an account first." : error.message);
+      main.innerHTML = `<div class="card center"><h1>Check your inbox</h1><p>We sent a link to <b>${esc(form.email.value)}</b>. Open it on this device.</p></div>`;
     }, $(".err", form));
   };
 }
