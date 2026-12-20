@@ -1,7 +1,7 @@
 // Ä2mate — app.js (all pages). Plain JavaScript, no build step.
 // 1) Put your Supabase project URL and anon (public) key below.
-const SUPABASE_URL = "https://YOUR-PROJECT.supabase.co";
-const SUPABASE_ANON_KEY = "YOUR-SUPABASE-ANON-KEY";
+const SUPABASE_URL = "https://reukdoxtagehqyjoosur.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_pRnokhU182kIuuYvoWR9Dg_Pu--NbfL";
 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const main = document.getElementById("main");
