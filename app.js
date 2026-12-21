@@ -80,6 +80,88 @@ window.addEventListener("beforeinstallprompt", (e) => {
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 // ---------- chat box (intake) ----------
+// ---------- request guide: industry → pain points → follow-up questions ----------
+const INDUSTRIES = [
+  ["Home services (HVAC, plumbing, electrical)", ["Answering calls and booking jobs by hand", "Writing estimates and quotes", "Chasing unpaid invoices", "Dispatching techs and handling schedule changes", "Re-typing job notes and photos from the field", "Maintenance plan and seasonal tune-up reminders", "Asking for reviews after a job", "Tracking parts and truck inventory", "Following up on web and ad leads", "Permit and warranty paperwork"], ["ServiceTitan", "Housecall Pro", "Jobber", "QuickBooks"]],
+  ["Dental and medical offices", ["Appointment reminders and no-shows", "Insurance eligibility checks", "Re-typing patient intake forms", "Recall reminders (cleanings, checkups)", "Prior authorizations", "Claim denials and billing follow-up", "Answering common questions (hours, prep, directions)", "Referral letters and records requests", "Filling last-minute cancellations from a waitlist", "Asking for reviews"], ["Dentrix", "Eaglesoft", "Open Dental", "athenahealth", "Weave"]],
+  ["Real estate agents and teams", ["Following up on new leads fast", "Writing listing descriptions", "Scheduling showings", "Tracking deadlines on each deal", "Collecting documents from clients", "Market reports and CMAs", "Staying in touch with past clients", "Social posts for new listings", "Following up with open house visitors", "Tracking commissions and expenses"], ["Follow Up Boss", "kvCORE", "dotloop", "SkySlope", "MLS"]],
+  ["Salons and spas", ["Booking by phone, text and DMs", "No-shows and deposits", "Appointment reminders", "Getting clients to rebook", "Filling cancellations", "Product inventory", "Calculating staff commissions", "Asking for reviews", "Birthday and promo messages", "Keeping client notes (formulas, preferences)"], ["Vagaro", "Square", "Boulevard", "GlossGenius", "Fresha"]],
+  ["Restaurants", ["Phone orders and reservations", "Inventory counts and supplier orders", "Entering vendor invoices", "Staff schedules and shift swaps", "Replying to online reviews", "Catering inquiries and quotes", "Updating the menu on every site", "Daily sales reports", "Prep lists", "Tracking food cost"], ["Toast", "Square", "Clover", "OpenTable", "7shifts"]],
+  ["Law offices", ["New client intake calls and forms", "Conflict checks", "Drafting documents from templates", "Tracking court dates and deadlines", "Time entry and billing", "Collecting documents from clients", "Case status updates to clients", "Summarizing records and discovery", "Chasing signatures", "Following up on leads"], ["Clio", "MyCase", "PracticePanther", "Lawmatics"]],
+  ["Accounting and bookkeeping", ["Chasing clients for documents", "Entering receipts and invoices", "Categorizing bank transactions", "Monthly client reports", "Tax organizer intake", "Engagement letters", "Collecting payroll data", "Deadline reminders to clients", "Answering the same client questions", "Invoicing clients"], ["QuickBooks", "Xero", "Karbon", "TaxDome", "Canopy"]],
+  ["Gyms and fitness studios", ["Following up on trial sign-ups", "Chasing failed payments", "Cancellations and keeping members", "Class bookings and waitlists", "New member onboarding messages", "Trainer schedules", "Reviews and referrals", "Answering member questions", "Tracking attendance", "Weekly reports"], ["Mindbody", "Glofox", "PushPress", "Zen Planner"]],
+  ["Auto repair shops", ["Booking appointments", "Sending estimates and getting approval by text", "Quoting and ordering parts from several suppliers", "Status updates to customers", "Service reminders (oil changes, inspections)", "Writing invoices", "Asking for reviews", "Warranty claims", "Inspection photos and notes", "Answering calls for quotes"], ["Tekmetric", "Shopmonkey", "Mitchell 1", "AutoLeap"]],
+  ["E-commerce stores", ["\"Where is my order?\" emails", "Returns and exchanges", "Syncing orders and shipping", "Writing product listings", "Keeping inventory in sync across channels", "Supplier reorders", "Replying to reviews", "Abandoned cart follow-up", "Sales reports", "Bookkeeping entries"], ["Shopify", "WooCommerce", "Amazon", "Etsy", "ShipStation"]],
+  ["Property management", ["Taking maintenance requests and sending vendors", "Rent reminders and late notices", "Rental applications and screening", "Lease renewals", "Move-in and move-out inspections", "Owner statements", "Entering vendor invoices", "Scheduling showings", "Answering tenant questions", "Tracking inspection and compliance dates"], ["AppFolio", "Buildium", "Rent Manager", "Yardi", "DoorLoop"]],
+  ["Insurance agencies", ["Re-typing quote info into carrier sites", "Renewal reminders", "Certificate of insurance requests", "Claim status follow-up", "Collecting policy documents", "Cross-sell outreach", "Commission reconciliation", "Following up on leads", "Policy changes and endorsements", "Keeping compliance records"], ["Applied Epic", "HawkSoft", "EZLynx", "AMS360"]],
+  ["Cleaning services", ["Quote requests", "Booking and recurring schedules", "Assigning crews", "Checklists and photo proof", "Invoicing and payments", "Reschedules", "Supply tracking", "Asking for reviews", "Screening job applicants", "Following up on complaints"], ["Jobber", "ZenMaid", "Launch27", "Housecall Pro"]],
+  ["Landscaping and lawn care", ["Estimates and measurements", "Seasonal contract renewals", "Crew routes and schedules", "Rescheduling for weather", "Invoicing", "Ordering materials", "Following up on leads", "Before and after photos", "Snow removal call-outs", "Upsell offers to current clients"], ["Jobber", "LMN", "Aspire", "SingleOps"]],
+  ["Veterinary clinics", ["Appointment reminders", "Vaccine and wellness reminders", "Intake forms", "Prescription refill requests", "Lab result follow-ups", "Boarding and grooming bookings", "After-visit instructions", "Estimates and billing", "Asking for reviews", "Phone questions from pet owners"], ["ezyVet", "Cornerstone", "AVImark", "Shepherd", "PetDesk"]],
+  ["Chiropractic and physical therapy", ["Scheduling and reminders", "Insurance verification", "Intake forms", "Sending home exercise plans", "No-show follow-up", "Visit notes", "Billing and claims", "Bringing back patients who stopped coming", "Tracking progress on care plans", "Asking for reviews"], ["WebPT", "ChiroTouch", "Jane", "Prompt"]],
+  ["Childcare and tutoring", ["Enrollment questions and waitlists", "Tuition billing and late payments", "Attendance tracking", "Daily reports and parent messages", "Scheduling sessions and tutors", "Forms and immunization records", "Staff schedules and ratios", "Progress reports", "Reminders to parents", "Booking tours"], ["Brightwheel", "Procare", "TutorBird", "Teachworks"]],
+  ["Photographers and event vendors", ["Replying to inquiries and checking availability", "Quotes and packages", "Contracts and deposits", "Event questionnaires and timelines", "Payment reminders", "Delivering galleries and files", "Asking for reviews", "Coordinating with other vendors", "Following up on leads", "Bookkeeping"], ["HoneyBook", "Dubsado", "17hats", "Pixieset"]],
+  ["Mortgage and loan brokers", ["Collecting borrower documents", "Entering applications into the loan system", "Status updates to borrowers and agents", "Rate quote requests", "Tracking loan conditions", "Following up on leads", "Pre-approval letters", "Refinance alerts for past clients", "Disclosure deadlines", "Reports for referral partners"], ["Encompass", "Arive", "LendingPad", "Floify"]],
+  ["Staffing and recruiting", ["Screening resumes", "Writing and posting jobs", "Scheduling interviews", "Following up with candidates", "Collecting timesheets", "Onboarding paperwork", "Taking job orders from clients", "Matching candidates to jobs", "Reference checks", "Invoicing clients"], ["Bullhorn", "JobAdder", "Greenhouse", "Indeed"]],
+];
+const FOLLOWUPS = {
+  often: ["How often does this happen?", ["A few times a week", "Daily", "Dozens a day", "Hundreds a day"]],
+  hours: ["Time your team spends on it each week", ["Under 2 hours", "2–5 hours", "5–10 hours", "10–20 hours", "20+ hours"]],
+  people: ["How many people do this work?", ["1", "2–3", "4–10", "More than 10"]],
+};
+const CHANNELS = ["Phone", "Email", "Website form", "Text", "Paper or fax", "Walk-in", "Inside our software"];
+
+(() => { // styles for the guide (kept here so styles.css doesn't change)
+  const st = document.createElement("style");
+  st.textContent = `.guide{border:1px solid var(--line);border-radius:14px;padding:10px 14px;background:var(--soft)}
+  .guide summary{cursor:pointer;font-weight:700;padding:4px 0}
+  .guide .q{display:grid;gap:6px;margin-top:12px}.guide .q>span{font-size:13px;font-weight:700}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chips label{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border:1px solid var(--line);border-radius:999px;background:#fff;font-size:13px;cursor:pointer;user-select:none}
+  .chips input{position:absolute;opacity:0;pointer-events:none}
+  .chips label:has(input:checked){background:var(--grad);color:#fff;border-color:transparent}`;
+  document.head.append(st);
+})();
+
+const chips = (name, opts, type = "checkbox") => `<div class="chips">${opts.map((o) => `<label><input type="${type}" name="${name}" value="${esc(o)}">${esc(o)}</label>`).join("")}</div>`;
+
+function guideHTML(open) {
+  return `<details class="guide" ${open ? "open" : ""}><summary>Help me explain (optional, takes 30 seconds)</summary>
+    <div class="q"><span>Your industry</span><select name="g_industry"><option value="">Choose…</option>${INDUSTRIES.map(([n]) => `<option>${esc(n)}</option>`).join("")}<option value="other">Other</option></select>
+      <input name="g_other" placeholder="Your industry" hidden></div>
+    <div data-g-more hidden>
+      <div class="q" data-g-pains><span>What takes up your team's time? (tick any)</span><div></div></div>
+      ${Object.entries(FOLLOWUPS).map(([k, [q, o]]) => `<div class="q"><span>${q}</span>${chips("g_" + k, o, "radio")}</div>`).join("")}
+      <div class="q"><span>Where does the information come in?</span>${chips("g_channels", CHANNELS)}</div>
+      <div class="q" data-g-soft><span>What software do you use?</span><div></div></div>
+      <div class="q"><span>What would "done" look like?</span><input name="g_done" placeholder="e.g. every job is in our sheet without anyone typing it"></div>
+    </div></details>`;
+}
+
+function wireGuide(form) {
+  const sel = form.g_industry, more = $("[data-g-more]", form);
+  sel.onchange = () => {
+    const ind = INDUSTRIES.find(([n]) => n === sel.value);
+    form.g_other.hidden = sel.value !== "other";
+    more.hidden = !sel.value;
+    $("[data-g-pains]", form).hidden = !ind;
+    $("[data-g-pains] div", form).outerHTML = ind ? chips("g_pains", [...ind[1], "Something else"]) : "<div></div>";
+    $("[data-g-soft] div", form).outerHTML = chips("g_soft", [...(ind ? ind[2] : []), "Spreadsheets", "Paper", "Other"]);
+  };
+}
+
+// Turns the ticked answers into plain text that goes to the assistant with the first message.
+function guideText(form) {
+  if (!form.g_industry) return "";
+  const f = new FormData(form), all = (k) => f.getAll(k).join(", ");
+  const industry = f.get("g_industry") === "other" ? f.get("g_other")?.trim() : f.get("g_industry");
+  const rows = [
+    ["Industry", industry], ["Tasks they want help with", all("g_pains")],
+    ...Object.entries(FOLLOWUPS).map(([k, [q]]) => [q.replace(/\?$/, ""), f.get("g_" + k)]),
+    ["Information comes in by", all("g_channels")], ["Software they use", all("g_soft")], ["Done looks like", f.get("g_done")?.trim()],
+  ].filter(([, v]) => v);
+  return rows.length ? `From the request form:\n${rows.map(([k, v]) => `• ${k}: ${v}`).join("\n")}` : "";
+}
+
 function ChatBox(el, token, who) {
   let chatId = null;
   el.innerHTML = `
@@ -87,7 +169,8 @@ function ChatBox(el, token, who) {
       <div class="chat-log"><div class="bubble assistant">Hi! In your own words, what's a task your team does by hand that you'd like a tool for?</div></div>
       <form style="display:grid;gap:8px;margin-top:8px">
         ${token || who ? "" : `<div class="row who"><input name="company" placeholder="Company name" required><input name="email" type="email" placeholder="Work email" required></div>`}
-        <textarea name="message" style="min-height:70px" placeholder="Type your message…" required></textarea>
+        ${guideHTML(!el.closest(".chat-widget"))}
+        <textarea name="message" style="min-height:70px" placeholder="Type your message…"></textarea>
         <div class="err small"></div>
         <input type="file" multiple hidden accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.ppt,.pptx">
         <div class="small muted" data-hint>After your first message you can attach screenshots, sample documents or spreadsheets.</div>
@@ -96,6 +179,7 @@ function ChatBox(el, token, who) {
     </div>`;
   const log = $(".chat-log", el), form = $("form", el), err = $(".err", el), done = $("[data-done]", el);
   const attachBtn = $("[data-attach]", el), picker = $("input[type=file]", el);
+  wireGuide(form);
   attachBtn.onclick = () => picker.click();
   picker.onchange = () => busy(attachBtn, "Uploading…", async () => {
     for (const file of picker.files) {
@@ -112,7 +196,9 @@ function ChatBox(el, token, who) {
   const add = (role, text) => { log.insertAdjacentHTML("beforeend", `<div class="bubble ${role}">${esc(text)}</div>`); log.scrollTop = log.scrollHeight; };
   form.onsubmit = (e) => {
     e.preventDefault();
-    const f = new FormData(form), message = f.get("message");
+    const f = new FormData(form), typed = f.get("message").trim(), picks = chatId ? "" : guideText(form);
+    if (!typed && !picks) { err.textContent = "Type a message, or pick your industry above."; return; }
+    const message = [picks, typed && (picks ? `In their words: ${typed}` : typed)].filter(Boolean).join("\n\n");
     busy($("[type=submit]", form), "…", async () => {
       add("user", message); form.message.value = "";
       try {
@@ -120,7 +206,8 @@ function ChatBox(el, token, who) {
         chatId = r.chatId; add("assistant", r.reply);
         const whoRow = $(".who", el); if (whoRow) whoRow.remove();
         done.hidden = false; attachBtn.hidden = false; $("[data-hint]", el).hidden = true;
-      } catch (e) { log.lastElementChild.remove(); form.message.value = message; throw e; }
+        $(".guide", el)?.remove();
+      } catch (e) { log.lastElementChild.remove(); form.message.value = typed; throw e; }
     }, err);
   };
   done.onclick = () => busy(done, "Sending…", async () => {
