@@ -20,7 +20,7 @@ const fmt = (iso) => (iso ? new Date(iso).toLocaleString([], { dateStyle: "mediu
 const daysLeft = (iso) => Math.max(0, Math.ceil((new Date(iso) - Date.now()) / 86400000));
 const notice = (msg) => `<div class="notice">${esc(msg)}</div>`;
 
-// Call the "api" Edge Function (Claude, email, Stripe live there).
+// Call the "api" Edge Function (Gemini, email, Stripe live there).
 async function api(action, body = {}) {
   const { data, error } = await sb.functions.invoke("api", { body: { action, ...body } });
   if (error) {
@@ -357,7 +357,7 @@ async function prospectDetail(id) {
     </form>
     <h2>Write an email</h2>
     <div class="card" id="composer">
-      <p class="small muted" style="margin-top:0">Claude drafts it from the signal. You can edit everything before it goes out.</p>
+      <p class="small muted" style="margin-top:0">Gemini drafts it from the signal. You can edit everything before it goes out.</p>
       <button id="draft" ${p.contact_email ? "" : "disabled"}>${p.contact_email ? "Draft an email" : "Add an email address first"}</button>
       <div class="err small"></div>
     </div>
@@ -422,7 +422,7 @@ async function outreach() {
 }
 
 async function chats() {
-  const { data, error } = await sb.from("chats").select("id, summary, transcript, created_at, completed_at, prospects(company_name, contact_email)")
+  const { data, error } = await sb.from("chats").select("id, summary, transcript, pricing, created_at, completed_at, prospects(company_name, contact_email)")
     .order("created_at", { ascending: false }).limit(200);
   if (error) throw error;
   main.innerHTML = `<h1>Requests</h1>
@@ -431,9 +431,110 @@ async function chats() {
       const preview = c.summary || (c.transcript ?? []).find((t) => t.role === "user")?.content || "";
       return `<a class="card" href="#chat/${c.id}" style="display:block;color:inherit">
         <b>${esc(c.prospects?.company_name ?? "Unknown")}</b> ${c.completed_at ? pill("sent") : `<span class="pill trial">in progress</span>`}
+        ${c.pricing ? `<span class="pill" style="background:#efe7ff;color:#6d28d9">$${c.pricing.suggested}/mo</span>` : ""}
         <span class="small muted">${esc(c.prospects?.contact_email)} · ${new Date(c.completed_at || c.created_at).toLocaleString()}</span>
         <p class="small muted" style="white-space:pre-wrap;margin:6px 0 0">${esc(preview.slice(0, 300))}</p></a>`;
     }).join("") || `<p class="muted">No requests yet.</p>`}`;
+}
+
+// ---------- pricing calculator (runs in the browser, no keys needed) ----------
+// Price = the larger of (a) what it costs you to build, run and look after the tool,
+// and (b) a fair share (about a quarter) of the money it saves the client each month.
+const PRICE_DEFAULTS = { buildHours: 10, yourRate: 75, savedHours: 20, theirRate: 25, users: 1, complexity: "medium", runCost: 5, reusable: "no" };
+function priceCalc(i) {
+  const n = (k) => Math.max(0, Number(i[k]) || 0);
+  const maintHours = { simple: 0.5, medium: 1, complex: 2 }[i.complexity] ?? 1;
+  const value = n("savedHours") * n("theirRate") * Math.max(1, n("users"));     // client's monthly savings
+  const recoverMonths = i.reusable === "yes" ? 36 : 12;                          // reusable tools pay back over more clients
+  const floor = n("runCost") * 1.5 + maintHours * n("yourRate") + (n("buildHours") * n("yourRate")) / recoverMonths;
+  const round = (x) => (x < 20 ? Math.ceil(x) : Math.ceil((x + 1) / 5) * 5 - 1); // rounds up to e.g. 149, 249
+  const low = round(Math.max(floor, value * 0.15));
+  const mid = round(Math.max(floor * 1.1, value * 0.25));
+  const high = round(Math.max(floor * 1.25, value * 0.35));
+  return { value: Math.round(value), floor: Math.round(floor), low, mid, high, keeps: Math.round(value - mid), payback: n("buildHours") * n("yourRate") / Math.max(1, mid - n("runCost") - maintHours * n("yourRate")) };
+}
+
+function pricingPanel(chat) {
+  const v = { ...PRICE_DEFAULTS, ...(chat.pricing?.inputs ?? {}) };
+  const num = (k, label, step = 1) => `<label style="display:grid;gap:4px"><span class="small muted">${label}</span><input type="number" min="0" step="${step}" name="${k}" value="${esc(v[k])}"></label>`;
+  const sel = (k, label, opts) => `<label style="display:grid;gap:4px"><span class="small muted">${label}</span><select name="${k}">${opts.map(([val, t]) => `<option value="${val}" ${String(v[k]) === val ? "selected" : ""}>${t}</option>`).join("")}</select></label>`;
+  return `<form id="pricing" class="card">
+    <p class="small muted" style="margin-top:0">Fill in what you know after diagnosing the request. The price updates as you type.</p>
+    <div style="display:grid;gap:12px;align-items:end;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
+      ${num("buildHours", "Your hours to build it")}${num("yourRate", "Your hourly rate ($)")}
+      ${num("savedHours", "Hours saved per person, per month")}${num("theirRate", "Their hourly cost of that work ($)")}
+      ${num("users", "People at the company using it")}${num("runCost", "Running cost per month ($)")}
+      ${sel("complexity", "Upkeep", [["simple", "Simple: rarely needs changes"], ["medium", "Medium: occasional fixes"], ["complex", "Complex: regular attention"]])}
+      ${sel("reusable", "Reusable for other clients?", [["no", "No, custom for them"], ["yes", "Yes, reusable"]])}
+    </div>
+    <div id="price-out" style="margin-top:18px"></div>
+    <div class="right" style="margin-top:12px"><span class="small muted" id="price-saved">${chat.pricing ? `Saved ${fmt(chat.pricing.saved_at)}` : ""}</span><button type="submit">Save price to this request</button></div>
+  </form>`;
+}
+
+function wirePricing(chatId) {
+  const form = $("#pricing"), out = $("#price-out");
+  const update = () => {
+    const r = priceCalc(Object.fromEntries(new FormData(form)));
+    out.innerHTML = `<div class="stats">
+        <div class="card"><span class="small muted">suggested</span><b>$${r.mid}</b><span class="small muted">per month</span></div>
+        <div class="card"><span class="small muted">range</span><b style="font-size:28px">$${r.low}–$${r.high}</b><span class="small muted">per month</span></div>
+        <div class="card"><span class="small muted">saves them</span><b style="font-size:28px">$${r.value.toLocaleString()}</b><span class="small muted">per month</span></div>
+      </div>
+      <p class="small" style="margin:14px 0 0">Your break-even is about <b>$${r.floor}/month</b> (running cost, upkeep, and earning back your build time).
+      At $${r.mid}/month the client still keeps about <b>$${r.keeps.toLocaleString()}/month</b> of savings${r.payback > 0 && isFinite(r.payback) ? `, and your build time is paid back in about <b>${Math.ceil(r.payback)} month${Math.ceil(r.payback) === 1 ? "" : "s"}</b>` : ""}.
+      ${r.value < r.floor ? `<br><span class="err">This tool saves them less than it costs you to run. Consider a simpler version, or making it reusable for other clients.</span>` : ""}</p>`;
+    return r;
+  };
+  form.oninput = update;
+  update();
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const inputs = Object.fromEntries(new FormData(form)), r = update();
+    const pricing = { inputs, suggested: r.mid, low: r.low, high: r.high, saved_at: new Date().toISOString() };
+    const { error } = await sb.from("chats").update({ pricing }).eq("id", chatId);
+    $("#price-saved").textContent = error ? error.message : "Saved just now";
+  };
+}
+
+// ---------- AI recommendation (made by Gemini when the customer presses Send) ----------
+function recPanel(r) {
+  if (!r) return `<p class="small muted" style="margin:0">No recommendation yet. It is made automatically when the customer presses Send to founder, or press the button.</p>`;
+  if (r.error) return `<p class="err" style="margin:0">${esc(r.error)}</p>`;
+  const usd = (n) => `$${Math.round(Number(n) || 0).toLocaleString()}`;
+  const li = (a) => (a ?? []).map((x) => `<li>${esc(x)}</li>`).join("");
+  return `<h3 style="margin:0 0 6px">${esc(r.tool_name)}</h3><p style="margin:0 0 14px">${esc(r.what_it_does)}</p>
+    <div class="stats">
+      <div class="card"><span class="small muted">build time with AI</span><b>${esc(r.build_hours)} h</b><span class="small muted">at ${usd(r.hourly_rate)}/h</span></div>
+      <div class="card"><span class="small muted">suggested price</span><b>${usd(r.monthly_price)}</b><span class="small muted">per month</span></div>
+      <div class="card"><span class="small muted">range</span><b style="font-size:28px">${usd(r.price_low)}–${usd(r.price_high)}</b><span class="small muted">per month</span></div>
+      <div class="card"><span class="small muted">setup fee</span><b style="font-size:28px">${usd(r.setup_price)}</b><span class="small muted">one time</span></div>
+    </div>
+    <p class="small"><b>Why this price:</b> ${esc(r.price_reasoning)}</p>
+    <p class="small"><b>Why these hours:</b> ${esc(r.hours_reasoning)}</p>
+    <p class="small"><b>Reuse:</b> ${esc(r.reuse)}</p>
+    <p class="small" style="margin-bottom:4px"><b>How to build it</b></p><ol class="small" style="margin-top:0">${li(r.build_steps)}</ol>
+    ${(r.risks ?? []).length ? `<p class="small" style="margin-bottom:4px"><b>Watch out for</b></p><ul class="small" style="margin-top:0">${li(r.risks)}</ul>` : ""}
+    ${(r.questions ?? []).length ? `<p class="small" style="margin-bottom:4px"><b>Ask the client first</b></p><ul class="small" style="margin-top:0">${li(r.questions)}</ul>` : ""}`;
+}
+
+function wireRec(chatId) {
+  const btn = $("#rec-go"), rate = $("#rec-rate");
+  rate.value = localStorage.getItem("a2mate-rate") || rate.value;
+  btn.onclick = async () => {
+    localStorage.setItem("a2mate-rate", rate.value);
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = "Asking Gemini…";
+    try {
+      $("#rec").innerHTML = recPanel(await api("recommend", { chatId, rate: Number(rate.value) || undefined }));
+      $("#rec-when").textContent = "Made just now";
+      btn.textContent = "Regenerate";
+    } catch (e) {
+      $("#rec").innerHTML = `<p class="err" style="margin:0">${esc(e.message)}</p>`;
+      btn.textContent = label;
+    }
+    btn.disabled = false;
+  };
 }
 
 async function chatDetail(id) {
@@ -444,8 +545,16 @@ async function chatDetail(id) {
     <p class="muted small">${esc(p.contact_email)} ${p.website ? `· <a href="${esc(p.website)}" target="_blank" rel="noopener">${esc(p.website)}</a>` : ""}</p>
     <h2>Build brief</h2><div class="card" style="white-space:pre-wrap">${esc(c.summary || "Not sent yet — the customer hasn't pressed Send to founder.")}</div>
     <p class="small">Next: add the tool to the Edge Function, publish it on <a href="#tools">Tools</a>, then start a trial for this company.</p>
+    <h2>AI recommendation <span class="small muted" style="font-weight:600">only you see this</span></h2>
+    <div class="card"><div id="rec">${recPanel(c.recommendation)}</div>
+      <div class="right" style="margin-top:14px;gap:10px;align-items:center"><span class="small muted" id="rec-when">${c.recommendation?.made_at ? `Made ${fmt(c.recommendation.made_at)}` : ""}</span>
+        <label class="small muted" style="display:flex;align-items:center;gap:6px">Your rate $<input id="rec-rate" type="number" min="1" value="${esc(c.recommendation?.hourly_rate ?? 75)}" style="width:80px">/h</label>
+        <button id="rec-go">${c.recommendation ? "Regenerate" : "Get recommendation"}</button></div></div>
+    <h2>Price calculator <span class="small muted" style="font-weight:600">manual backup</span></h2>${pricingPanel(c)}
     <h2>Files (${(c.files ?? []).length})</h2><div id="files" class="card">${(c.files ?? []).length ? "Loading…" : `<span class="muted small">No files attached.</span>`}</div>
     <h2>Transcript</h2>${(c.transcript ?? []).map((t) => `<div class="bubble ${t.role}">${esc(t.content)}</div>`).join("")}`;
+  wirePricing(id);
+  wireRec(id);
   if ((c.files ?? []).length) {
     const items = await Promise.all(c.files.map(async (f) => {
       const { data } = await sb.storage.from("request-files").createSignedUrl(f.path, 3600);
