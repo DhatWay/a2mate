@@ -8,9 +8,14 @@ const page = document.body.dataset.page;
 // signed in as the founder in one tab and as a customer in another, in the same browser.
 // A "set a new password" email link lands here with type=recovery in the address.
 const recovering = /type=recovery/.test(location.hash + location.search);
+// An expired or already-used email link comes back with an error in the address.
+const authError = new URLSearchParams(location.hash.slice(1)).get("error_description");
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: { storageKey: page === "console" ? "a2mate-founder" : "a2mate-customer" },
 });
+// Also catch the reset link however it arrives, and always show "Set a new password".
+let recoveryEvent = false;
+sb.auth.onAuthStateChange((event) => { if (event === "PASSWORD_RECOVERY") recoveryEvent = true; });
 const main = document.getElementById("main");
 
 // ---------- helpers ----------
@@ -603,7 +608,7 @@ async function prospects(status) {
 async function prospectDetail(id) {
   const { data: p } = await sb.from("prospects").select("*").eq("id", id).maybeSingle();
   if (!p) return (main.innerHTML = notice("Prospect not found."));
-  const { data: account } = await sb.from("users").select("full_name, email").eq("prospect_id", id).eq("role", "client").limit(1).maybeSingle();
+  const { data: account } = await sb.from("users").select("id, full_name, email").eq("prospect_id", id).eq("role", "client").limit(1).maybeSingle();
   const [{ data: emails }, { data: reqs }, { data: access }] = await Promise.all([
     sb.from("outreach_emails").select("*").eq("prospect_id", id).order("sent_at", { ascending: false }),
     sb.from("chats").select("id, created_at, completed_at").eq("prospect_id", id).order("created_at", { ascending: false }),
@@ -628,12 +633,35 @@ async function prospectDetail(id) {
     <h2>Emails (${emails?.length ?? 0})</h2>
     ${(emails ?? []).map((m) => `<details class="card"><summary>${pill(m.status)} <b>${esc(m.subject)}</b> <span class="small muted">· ${m.step ? `follow-up ${m.step}` : "first email"} · ${fmt(m.sent_at)}</span></summary>
       ${m.error ? `<p class="err small">${esc(m.error)}</p>` : ""}<div class="small" style="white-space:pre-wrap;margin-top:10px">${esc(m.body)}</div></details>`).join("") || `<p class="muted small">No emails yet.</p>`}
+    <h2>Customer login</h2>
+    <form id="temp-pw" class="card" style="display:grid;gap:10px">
+      <span class="small muted">${account ? `Account: <b>${esc(account.email)}</b>. Give them a temporary password if they're locked out (no email is sent). They can change it on their Profile page.` : p.contact_email ? `No account yet. Create one for <b>${esc(p.contact_email)}</b> with a temporary password, then tell them to sign in at app.html. No email is sent.` : "Add an email address above first."}</span>
+      ${account || p.contact_email ? `<div class="row"><input name="password" type="text" minlength="8" placeholder="Temporary password (8+ characters)" autocomplete="off" required>
+        <button type="button" class="ghost" data-gen style="flex:0 0 auto">Make one</button><button type="submit" style="flex:0 0 auto">${account ? "Set password" : "Create login"}</button></div>` : ""}
+      <div class="small" data-out></div></form>
     <h2>Messages</h2>${account ? `<a class="card" style="display:block" href="#messages/${id}">Open conversation with ${esc(account.full_name || account.email)} →</a>` : `<p class="muted small">Messages open once they create their profile${p.contact_email ? ` with ${esc(p.contact_email)}` : ""}.</p>`}
     <h2>Requests</h2>
     ${(reqs ?? []).map((c) => `<a class="card" style="display:block" href="#chat/${c.id}">${c.completed_at ? pill("sent") : `<span class="pill trial">in progress</span>`} <span class="small muted">${fmt(c.created_at)}</span></a>`).join("") || `<p class="muted small">No requests yet.</p>`}
     <h2>Tools</h2>
     ${(access ?? []).map((a) => `<div class="card"><b>${esc(a.tools?.name)}</b> ${pill(a.status)} <a class="small" href="#tool/${a.tool_id}">Manage</a></div>`).join("") || `<p class="muted small">No tools yet.</p>`}`;
 
+  const tp = $("#temp-pw");
+  if ($("[data-gen]", tp)) {
+    $("[data-gen]", tp).onclick = () => {
+      const a = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789", r = crypto.getRandomValues(new Uint32Array(12));
+      tp.password.value = [...r].map((n) => a[n % a.length]).join("");
+    };
+    tp.onsubmit = (e) => {
+      e.preventDefault();
+      const out = $("[data-out]", tp), pw = tp.password.value;
+      busy($("[type=submit]", tp), "Saving…", async () => {
+        const r = await api("set_password", { prospectId: id, password: pw });
+        out.className = "small";
+        out.innerHTML = `✓ ${r.created ? "Login created" : "Password set"}. Send them: sign in at <b>${esc(location.origin + location.pathname.replace(/console\.html$/, "app.html"))}</b> with <b>${esc(r.email)}</b> and password <b>${esc(pw)}</b>, then change it on their Profile page.`;
+        if (r.created) setTimeout(() => prospectDetail(id), 4000);
+      }, out);
+    };
+  }
   $("#edit").onsubmit = async (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
@@ -1016,7 +1044,7 @@ async function appPage() {
   renderNav([["app.html#", "My tools"], ["app.html#messages", `Messages<span class="badge" data-unread></span>`], ["index.html#chat", "Request a tool"], ["app.html#profile", "Profile"]], user);
   // New customers create their profile (name + company) before anything else.
   // If you added their email already, the company is filled in for them.
-  if (!user.prospect_id || !user.full_name) return profileView(user, true);
+  if (!user.prospect_id) return profileView(user, true);
   window.onhashchange = () => clientRoute(user);
   listenForMessages("client");
   clientRoute(user);
@@ -1029,7 +1057,7 @@ async function profileView(user, isNew) {
     <h1>${isNew ? "Create your profile" : "Your profile"}</h1>
     ${isNew ? `<p class="muted">Tell us who you are and which company you're with. You'll only do this once.</p>` : ""}
     <form style="display:grid;gap:12px">
-      <label style="display:grid;gap:4px"><span class="small muted">Your name</span><input name="full_name" required value="${esc(user.full_name)}"></label>
+      <label style="display:grid;gap:4px"><span class="small muted">Your name (optional)</span><input name="full_name" value="${esc(user.full_name)}"></label>
       <label style="display:grid;gap:4px"><span class="small muted">Email</span><input value="${esc(user.email)}" disabled style="background:var(--soft);color:var(--muted)"></label>
       <label style="display:grid;gap:4px"><span class="small muted">Phone (optional)</span><input name="phone" type="tel" value="${esc(user.phone)}"></label>
       <label style="display:grid;gap:4px"><span class="small muted">Company name</span><input name="company" required value="${esc(company.company_name)}"></label>
@@ -1037,7 +1065,23 @@ async function profileView(user, isNew) {
       <label style="display:grid;gap:4px"><span class="small muted">Industry (optional)</span><input name="industry" placeholder="e.g. dental clinic, logistics" value="${esc(company.industry)}"></label>
       <div><button type="submit">${isNew ? "Create profile" : "Save"}</button></div>
       <div class="err small"></div>
-    </form></div>`;
+    </form>
+    ${isNew ? "" : `<form id="pw" style="display:grid;gap:10px;margin-top:22px;border-top:1px solid var(--line);padding-top:18px">
+      <b>Change password</b>
+      <input type="password" name="p1" placeholder="New password (8+ characters)" minlength="8" autocomplete="new-password" required>
+      <input type="password" name="p2" placeholder="Type it again" minlength="8" autocomplete="new-password" required>
+      <div><button type="submit" class="ghost">Change password</button></div><div class="small" data-out></div></form>`}</div>`;
+  const pw = $("#pw", main);
+  if (pw) pw.onsubmit = (e) => {
+    e.preventDefault();
+    const out = $("[data-out]", pw);
+    busy($("button", pw), "Saving…", async () => {
+      if (pw.p1.value !== pw.p2.value) throw new Error("The two passwords don't match.");
+      const { error } = await sb.auth.updateUser({ password: pw.p1.value });
+      if (error) throw error;
+      pw.reset(); out.className = "small"; out.textContent = "✓ Password changed.";
+    }, out);
+  };
   const form = $("form", main);
   form.onsubmit = (e) => {
     e.preventDefault();
@@ -1112,9 +1156,11 @@ function loginView(mode = location.hash === "#signup" ? "signup" : "signin") {
   const back = location.origin + location.pathname;
   main.innerHTML = `<div class="card center">
     <h1>${signup ? "Create your account" : founder ? "Founder sign-in" : "Sign in"}</h1>
+    ${authError ? `<div class="notice" style="border-left-color:#dc2626;text-align:left">That email link didn't work (${esc(authError)}). Email apps sometimes open links before you do, which uses them up. Tap <b>Forgot password?</b> again and type the <b>code</b> from the new email, or ask us for a temporary password.</div>` : ""}
     <form style="display:grid;gap:10px">
+      ${signup ? `<input name="company" placeholder="Company name" autocomplete="organization" required>` : ""}
       <input type="email" name="email" placeholder="you@company.com" autocomplete="email" required>
-      ${signup ? `<input type="email" name="email2" placeholder="Type your email again" autocomplete="off" required>` : ""}
+
       <input type="password" name="password" placeholder="${signup ? "Choose a password (8+ characters)" : "Password"}" autocomplete="${signup ? "new-password" : "current-password"}" minlength="${signup ? 8 : 1}" required>
       <button type="submit">${signup ? "Create account" : "Sign in"}</button>
       <div class="err small"></div>
@@ -1150,11 +1196,17 @@ function loginView(mode = location.hash === "#signup" ? "signup" : "signin") {
     e.preventDefault();
     busy($("[type=submit]", form), signup ? "Creating…" : "Signing in…", async () => {
       if (signup) {
-        if (email().toLowerCase() !== form.email2.value.trim().toLowerCase()) throw new Error("The two emails don't match. You'll need this email if you ever forget your password.");
-        const { data, error } = await sb.auth.signUp({ email: email(), password: form.password.value, options: { emailRedirectTo: back } });
-        if (error) throw error;
-        if (data.session) return location.reload();
-        return sent("an email to confirm your account", "signup");
+        const company = form.company.value.trim();
+        const { data, error } = await sb.auth.signUp({ email: email(), password: form.password.value, options: { emailRedirectTo: back, data: { company } } });
+        if (error) throw new Error(/already registered|already exists/i.test(error.message) ? "That email already has an account. Sign in instead." : error.message);
+        if (!data.session) {
+          if (data.user && !data.user.identities?.length) throw new Error("That email already has an account. Sign in instead.");
+          throw new Error("Your account was made, but the site is set to confirm emails first, so you can't sign in yet. Please let us know.");
+        }
+        // Save the company straight away, so there's nothing else to fill in.
+        try { await sb.rpc("save_profile", { p_full_name: null, p_phone: null, p_company: company, p_website: null, p_industry: null }); } catch { /* the profile page will ask instead */ }
+        location.replace("app.html");
+        return;
       }
       const { error } = await sb.auth.signInWithPassword({ email: email(), password: form.password.value });
       if (error) throw new Error(/invalid login/i.test(error.message) ? "Wrong email or password. No password yet? Tap Forgot password to set one." : error.message);
@@ -1194,5 +1246,8 @@ async function newPasswordView() {
 }
 
 // ---------- start ----------
-if (recovering) newPasswordView();
-else ({ index: home, console: consolePage, app: appPage })[page]?.();
+// Wait until the sign-in library has read the address, so a reset link always opens "Set a new password".
+sb.auth.getSession().finally(() => {
+  if (recovering || recoveryEvent) newPasswordView();
+  else ({ index: home, console: consolePage, app: appPage })[page]?.();
+});
