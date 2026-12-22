@@ -188,7 +188,7 @@ async function inbox() {
 async function founderThread(prospectId, user) {
   const { data: p } = await sb.from("prospects").select("company_name, contact_email").eq("id", prospectId).maybeSingle();
   if (!p) return (main.innerHTML = notice("Customer not found."));
-  return threadView(prospectId, "founder", user.id, `<p class="small"><a href="#messages">← Messages</a> · <a href="#prospect/${prospectId}">Company details</a></p><h1>${esc(p.company_name)}</h1><p class="muted small">${esc(p.contact_email)}</p>`);
+  return threadView(prospectId, "founder", user.id, `<p class="small"><a href="#messages">← Messages</a> · <a href="#prospect/${prospectId}">Company details and Customer login (set a password)</a></p><h1>${esc(p.company_name)}</h1><p class="muted small">${esc(p.contact_email)}</p>`);
 }
 
 // Founder: paste emails to add customers before they sign up.
@@ -1174,11 +1174,10 @@ function loginView(mode = location.hash === "#signup" ? "signup" : "signin") {
   // After an email goes out: type the code from the email here (no link tapping needed), or use the link.
   const sent = (what, type) => {
     const addr = email();
-    main.innerHTML = `<div class="card center"><h1>Check your inbox</h1><p>We sent ${what} to <b>${esc(addr)}</b>.</p>
-      ${type ? `<form style="display:grid;gap:10px"><input name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="Code from the email" required>
-        <button type="submit">Continue</button><div class="err small"></div></form>
-        <p class="small muted">No code in the email? Use the link in it instead.</p>` : ""}
-      <p class="small muted">On a phone or tablet: if tapping the link in Gmail doesn't open the site, press and hold the link, choose <b>Copy link</b>, then paste it into Chrome's address bar.</p></div>`;
+    main.innerHTML = `<div class="card center"><h1>Check your inbox</h1><p>We sent ${what} to <b>${esc(addr)}</b>. Type it here (it can take a minute to arrive, and check Spam).</p>
+      ${type ? `<form style="display:grid;gap:10px"><input name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code" required>
+        <button type="submit">Continue</button><div class="err small"></div></form>` : ""}
+      <p class="small muted">Keep this page open while you check your email.</p></div>`;
     const f = $("form", main);
     if (f) f.onsubmit = (e) => {
       e.preventDefault();
@@ -1218,9 +1217,15 @@ function loginView(mode = location.hash === "#signup" ? "signup" : "signin") {
     e.preventDefault();
     busy(forgot, "Sending…", async () => {
       needEmail();
+      // A 6-digit code is emailed; they type it on the next screen and choose a new password.
       const { error } = await sb.auth.resetPasswordForEmail(email(), { redirectTo: back });
-      if (error) throw error;
-      sent("an email to set a new password", "recovery");
+      if (!error) return sent("a 6-digit code", "recovery");
+      if (founder) throw error; // founder backup: the SQL line in SETUP.md
+      // If email can't go out right now (for example the hourly limit), the founder is told instead.
+      await api("reset_request", { email: email() }).catch(() => {});
+      main.innerHTML = `<div class="card center"><h1>Request sent</h1>
+        <p>We couldn't email a code just now, so the Ä2mate team has been told. If <b>${esc(email())}</b> has an account, we'll check it's you and help you get back in.</p>
+        <p class="small"><a href="app.html">Back to sign in</a></p></div>`;
     }, err);
   };
 }
