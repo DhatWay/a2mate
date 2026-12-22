@@ -474,10 +474,21 @@ async function overview() {
     <h2>Setup check</h2><div class="card" id="health"><span class="muted small">Checking your server…</span></div>`;
   try {
     const h = await api("health");
-    const missing = Object.entries(h).filter(([, ok]) => !ok).map(([k]) => k);
-    $("#health").innerHTML = `<b>Server is running.</b> ` + (missing.length
-      ? `<span class="err">Missing secrets:</span> ${missing.map((k) => `<code>${k}</code>`).join(" ")}<p class="small muted" style="margin:8px 0 0">Add them in Supabase → Edge Functions → Secrets. Features that need a missing key won't work until it's added.</p>`
-      : `All keys are set.`);
+    if (!h.version) {
+      $("#health").innerHTML = `<span class="err"><b>Your "api" function is an old version.</b></span>
+        <p class="small" style="margin:8px 0 0">It still uses the old AI setup, so chats can't reach Gemini. In Supabase → Edge Functions → api → Code, replace everything with the latest <code>edge-function-api.ts</code> and press Deploy.</p>`;
+      return;
+    }
+    const missing = Object.entries(h.keys).filter(([, ok]) => !ok).map(([k]) => k);
+    $("#health").innerHTML = `<b>Server is running</b> <span class="small muted">(version ${esc(h.version)}, AI model ${esc(h.model)})</span><br>` + (missing.length
+      ? `<span class="err">Missing secrets:</span> ${missing.map((k) => `<code>${k}</code>`).join(" ")}<p class="small muted" style="margin:8px 0 0">Add them in Supabase → Edge Functions → Secrets. Features that need a missing key won't work until it's added. Stripe keys can wait until you start charging.</p>`
+      : `All keys are set.`) +
+      `<div class="right" style="align-items:center;margin-top:10px"><span class="small" id="ai-out"></span><button class="ghost small" id="ai-test">Test Gemini</button></div>`;
+    $("#ai-test").onclick = (e) => busy(e.target, "Testing…", async () => {
+      $("#ai-out").innerHTML = "";
+      try { $("#ai-out").textContent = "✓ " + (await api("test_ai")).reply; }
+      catch (x) { $("#ai-out").innerHTML = `<span class="err">${esc(x.message)}</span>`; }
+    });
   } catch (err) {
     $("#health").innerHTML = `<span class="err">Can't reach the "api" Edge Function.</span>
       <p class="small" style="margin:8px 0 0">In Supabase → Edge Functions: check a function named exactly <code>api</code> is deployed, and that "Verify JWT" is off. Error: ${esc(err.message)}</p>`;
@@ -491,15 +502,18 @@ async function prospects(status) {
   if (error) throw error;
   main.innerHTML = `
     <h1>Prospects ${status ? pill(status) : ""}</h1><div id="msg"></div>
-    <form class="card" id="scout"><b>Scout for companies</b>
-      <div class="row" style="margin-top:10px">
-        <input name="industry" placeholder="Industry, e.g. dental clinics" required>
+    <form class="card" id="scout" style="display:grid;gap:10px"><b>Scout for companies</b>
+      <span class="small muted">Tick industries (the same 20 as the customer form) and/or type your own.</span>
+      ${chips("industries", INDUSTRIES.map(([n]) => n))}
+      <input name="custom" placeholder="Other industries, separated by commas (e.g. funeral homes, HVAC suppliers)">
+      <div class="row">
         <input name="location" placeholder="Location, e.g. Austin TX">
         <label class="small"><input type="checkbox" name="sources" value="job_post" checked> Job posts</label>
         <label class="small"><input type="checkbox" name="sources" value="website"> Websites</label>
         <label class="small"><input type="checkbox" name="sources" value="directory"> Directories</label>
-        <button>Run</button>
-      </div><div class="err small"></div></form>
+      </div>
+      <div class="right" style="align-items:center"><span class="small muted" id="scout-cost"></span><button>Run</button></div>
+      <div class="err small"></div></form>
     <details class="card" id="runs"><summary>Scouting history</summary><div class="small muted" style="margin-top:8px">Loading…</div></details>
     <details class="card"><summary>Add customers by email</summary>
       <form id="add-customers" style="display:grid;gap:8px;margin-top:10px">
@@ -532,13 +546,33 @@ async function prospects(status) {
         ${runs.map((r) => `<tr><td class="small">${fmt(r.created_at)}</td><td>${esc(r.industry)}</td><td>${esc(r.location)}</td><td class="small">${esc((r.sources ?? []).join(", "))}</td><td>${r.found}</td><td>${r.added}</td></tr>`).join("")}</tbody></table>`
       : `<p class="small muted">No scouting runs yet.</p>`;
   });
-  $("#scout").onsubmit = (e) => {
+  // Each industry × each source is one Tavily search (free tier: 1,000 a month).
+  const scoutForm = $("#scout");
+  const picked = () => {
+    const f = new FormData(scoutForm);
+    const list = [...f.getAll("industries"), ...String(f.get("custom") ?? "").split(",").map((x) => x.trim()).filter(Boolean)];
+    return { f, list: [...new Set(list)], sources: f.getAll("sources") };
+  };
+  const cost = () => {
+    const { list, sources } = picked(), n = list.length * Math.max(1, sources.length);
+    $("#scout-cost").textContent = list.length ? `${list.length} industr${list.length === 1 ? "y" : "ies"} · uses ${n} search${n === 1 ? "" : "es"}` : "";
+  };
+  scoutForm.oninput = cost; scoutForm.onchange = cost;
+  scoutForm.onsubmit = (e) => {
     e.preventDefault();
-    const f = new FormData(e.target);
-    busy($("button", e.target), "Scouting… (a few minutes)", async () => {
-      const r = await api("scout", { industry: f.get("industry"), location: f.get("location"), sources: f.getAll("sources") });
-      await prospects(status); $("#msg").innerHTML = notice(`Scouting added ${r.added} new companies.`);
-    }, $(".err", e.target));
+    const { f, list, sources } = picked(), btn = $("button", scoutForm), err = $(".err", scoutForm);
+    if (!list.length) { err.textContent = "Tick at least one industry or type one."; return; }
+    busy(btn, "Scouting…", async () => {
+      let added = 0;
+      const failed = [];
+      for (const [i, industry] of list.entries()) {
+        btn.textContent = `Scouting ${i + 1} of ${list.length}…`;
+        try { added += (await api("scout", { industry, location: f.get("location"), sources })).added; }
+        catch (x) { failed.push(`${industry}: ${x.message}`); if (/limit/i.test(x.message)) break; }
+      }
+      await prospects(status);
+      $("#msg").innerHTML = notice(`Scouting added ${added} new compan${added === 1 ? "y" : "ies"}.${failed.length ? ` Problems: ${failed.join(" · ")}` : ""}`);
+    }, err);
   };
   wireAddCustomers(() => prospects(status));
   $("#add").onsubmit = async (e) => {
@@ -662,6 +696,7 @@ async function chats() {
       const preview = c.summary || (c.transcript ?? []).find((t) => t.role === "user")?.content || "";
       return `<a class="card" href="#chat/${c.id}" style="display:block;color:inherit">
         <b>${esc(c.prospects?.company_name ?? "Unknown")}</b> ${c.completed_at ? pill("sent") : `<span class="pill trial">in progress</span>`}
+        ${(c.transcript ?? []).some((t) => t.role === "error") ? `<span class="pill failed" style="background:#fee4e4;color:#dc2626">AI error</span>` : ""}
         ${c.pricing ? `<span class="pill" style="background:#efe7ff;color:#6d28d9">$${c.pricing.suggested}/mo</span>` : ""}
         <span class="small muted">${esc(c.prospects?.contact_email)} · ${new Date(c.completed_at || c.created_at).toLocaleString()}</span>
         <p class="small muted" style="white-space:pre-wrap;margin:6px 0 0">${esc(preview.slice(0, 300))}</p></a>`;
@@ -779,7 +814,9 @@ async function chatDetail(id) {
   const { data: c } = await sb.from("chats").select("*, prospects(*)").eq("id", id).maybeSingle();
   if (!c) return (main.innerHTML = notice("Chat not found."));
   const p = c.prospects ?? {};
-  main.innerHTML = `<h1>${esc(p.company_name ?? "Chat")}</h1>
+  main.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center"><p class="small" style="margin:0"><a href="#chats">← Requests</a></p><button class="ghost small" id="del-chat">Delete this request</button></div>
+    <h1>${esc(p.company_name ?? "Chat")}</h1>
+    ${(c.transcript ?? []).some((t) => t.role === "error") ? `<div class="notice" style="border-left-color:#dc2626"><b>Gemini didn't answer in this chat.</b> The reason is shown in red in the transcript below. Check <a href="#overview">Setup check</a> on your Overview.</div>` : ""}
     <p class="muted small">${esc(p.contact_email)} ${p.website ? `· <a href="${esc(p.website)}" target="_blank" rel="noopener">${esc(p.website)}</a>` : ""}</p>
     <h2>Build brief</h2><div class="card" style="white-space:pre-wrap">${esc(c.summary || "Not sent yet — the customer hasn't pressed Send to founder.")}</div>
     <p class="small">Next: add the tool to the Edge Function, publish it on <a href="#tools">Tools</a>, then start a trial for this company.</p>
@@ -790,7 +827,13 @@ async function chatDetail(id) {
         <button id="rec-go">${c.recommendation ? "Regenerate" : "Get recommendation"}</button></div></div>
     <h2>Price calculator <span class="small muted" style="font-weight:600">manual backup</span></h2>${pricingPanel(c)}
     <h2>Files (${(c.files ?? []).length})</h2><div id="files" class="card">${(c.files ?? []).length ? "Loading…" : `<span class="muted small">No files attached.</span>`}</div>
-    <h2>Transcript</h2>${(c.transcript ?? []).map((t) => `<div class="bubble ${t.role}">${esc(t.content)}</div>`).join("")}`;
+    <h2>Transcript</h2>${(c.transcript ?? []).map((t) => t.role === "error"
+      ? `<div class="bubble" style="background:#fee4e4;color:#b91c1c;border:1px solid #fca5a5">⚠ ${esc(t.content)}</div>`
+      : `<div class="bubble ${t.role}">${esc(t.content)}</div>`).join("")}`;
+  $("#del-chat").onclick = (e) => {
+    if (!confirm("Delete this request, its transcript and any attached files? This can't be undone.")) return;
+    busy(e.target, "Deleting…", async () => { await api("delete_chat", { chatId: id }); location.hash = "#chats"; });
+  };
   wirePricing(id);
   wireRec(id);
   if ((c.files ?? []).length) {
