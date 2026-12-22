@@ -161,6 +161,21 @@ button:disabled { opacity: .55; cursor: default; transform: none; }
 .tabs a.active { color: #fff; }
 .chat-widget { position: fixed; right: 20px; bottom: 20px; z-index: 50; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
 .chat-widget .panel { width: min(380px, calc(100vw - 40px)); }
+/* The open chat floats in the middle of the screen and scrolls inside itself,
+   so nothing is cut off on tablets, sideways phones or with the keyboard open. */
+.chat-widget .panel:not([hidden]) {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100vh - 110px); max-height: calc(100dvh - 110px);
+  overflow-y: auto; overscroll-behavior: contain; border-radius: 22px; z-index: 60;
+  box-shadow: 0 0 0 100vmax rgba(21, 25, 55, .45), 0 24px 60px rgba(0, 0, 0, .3);
+}
+@media (max-width: 600px) { .chat-widget .panel:not([hidden]) { top: calc(50% - 30px); max-height: calc(100vh - 170px); max-height: calc(100dvh - 170px); } }
+.chat-widget .panel > .card { margin: 0; }
+.chat-widget .chat-log { max-height: 34vh; max-height: 34dvh; }
+.chat-widget .row.who { flex-wrap: wrap; }
+.chat-widget .row.who input { min-width: 180px; }
+.chat-widget > button { position: relative; z-index: 61; }
 .chat-log { max-height: 420px; overflow-y: auto; }
 .result-table { overflow-x: auto; margin-top: 16px; }
 .center { max-width: 460px; margin: 60px auto 0; }
