@@ -6,6 +6,8 @@ const SUPABASE_ANON_KEY = "sb_publishable_pRnokhU182kIuuYvoWR9Dg_Pu--NbfL";
 const page = document.body.dataset.page;
 // The founder dashboard and the customer pages keep separate sign-ins, so you can be
 // signed in as the founder in one tab and as a customer in another, in the same browser.
+// A "set a new password" email link lands here with type=recovery in the address.
+const recovering = /type=recovery/.test(location.hash + location.search);
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: { storageKey: page === "console" ? "a2mate-founder" : "a2mate-customer" },
 });
@@ -78,6 +80,135 @@ window.addEventListener("beforeinstallprompt", (e) => {
   const b = $("#install"); if (b) b.hidden = false;
 });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+
+// ---------- in-app messages (founder ⇄ customer) ----------
+(() => {
+  const st = document.createElement("style");
+  st.textContent = `.badge{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;margin-left:6px;border-radius:999px;background:#ef4444;color:#fff;font-size:12px;font-weight:800;line-height:1}
+  .badge:empty{display:none}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:80;background:var(--ink,#151937);color:#fff;padding:12px 18px;border-radius:14px;box-shadow:0 12px 30px rgba(0,0,0,.25);font-weight:600;cursor:pointer;max-width:calc(100vw - 32px)}
+  .thread{display:flex;flex-direction:column;max-height:60vh;overflow-y:auto;padding:4px}
+  .thread .meta{font-size:11px;opacity:.75;margin-top:4px}
+  .inbox a.card{display:flex;justify-content:space-between;align-items:center;gap:12px}
+  nav.top a{white-space:nowrap}
+  @media (max-width:900px){nav.top{gap:12px;overflow-x:auto}nav.top a{font-size:13px}nav.top .brand img{height:38px}}`;
+  document.head.append(st);
+})();
+
+let unreadCount = 0, msgListener = null;
+const setBadge = (n) => { unreadCount = n; document.querySelectorAll("[data-unread]").forEach((b) => (b.textContent = n > 0 ? String(n) : "")); };
+function toast(text, href) {
+  document.querySelector(".toast")?.remove();
+  const t = document.createElement("div");
+  t.className = "toast"; t.textContent = text;
+  t.onclick = () => { location.hash = href; t.remove(); };
+  document.body.append(t);
+  setTimeout(() => t.remove(), 6000);
+}
+// Unread = messages from the other side that haven't been opened.
+async function refreshUnread(role) {
+  const { count } = await sb.from("messages").select("id", { count: "exact", head: true }).eq("sender", role === "founder" ? "client" : "founder").is("read_at", null);
+  setBadge(count ?? 0);
+}
+// Live updates: badge, a pop-up note, and the open conversation all update when a message arrives.
+function listenForMessages(role) {
+  refreshUnread(role);
+  sb.channel("messages-" + role)
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, ({ new: m }) => {
+      if (msgListener && msgListener(m)) return;
+      const mine = (role === "founder") === (m.sender === "founder");
+      if (mine) return;
+      refreshUnread(role);
+      toast(role === "founder" ? "New message from a customer" : "New message from Ä2mate", role === "founder" ? `#messages/${m.prospect_id}` : "#messages");
+    })
+    .subscribe();
+}
+
+// One conversation. Used by the founder (with a company) and by the customer (their own company).
+async function threadView(prospectId, role, userId, title) {
+  const { data: rows, error } = await sb.from("messages").select("*").eq("prospect_id", prospectId).order("created_at").limit(500);
+  if (error) throw error;
+  const bubble = (m) => `<div class="bubble ${(m.sender === "founder") === (role === "founder") ? "user" : "assistant"}">${esc(m.body)}<div class="meta">${m.sender === "founder" ? "Ä2mate" : "Customer"} · ${fmt(m.created_at)}</div></div>`;
+  main.innerHTML = `${title}
+    <div class="card"><div class="thread">${(rows ?? []).map(bubble).join("") || `<p class="muted small" data-empty>No messages yet. Say hello!</p>`}</div>
+      <form style="display:grid;gap:8px;margin-top:10px"><textarea name="body" placeholder="Write a message…" maxlength="5000" style="min-height:80px" required></textarea>
+        <div class="err small"></div><div class="right"><button type="submit">Send</button></div></form></div>`;
+  const list = $(".thread", main), form = $("form", main);
+  const add = (m) => { $("[data-empty]", list)?.remove(); list.insertAdjacentHTML("beforeend", bubble(m)); list.scrollTop = list.scrollHeight; };
+  list.scrollTop = list.scrollHeight;
+  const markRead = async () => { await sb.rpc("mark_read", role === "founder" ? { p_prospect: prospectId } : {}); refreshUnread(role); };
+  markRead();
+  const shown = new Set((rows ?? []).map((m) => m.id));
+  msgListener = (m) => {
+    if (m.prospect_id !== prospectId || !document.body.contains(list)) return false;
+    if (!shown.has(m.id)) { shown.add(m.id); add(m); }
+    markRead();
+    return true;
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const body = form.body.value.trim();
+    if (!body) return;
+    busy($("button", form), "Sending…", async () => {
+      const { data, error } = await sb.from("messages").insert({ prospect_id: prospectId, sender: role, sender_id: userId, body }).select().single();
+      if (error) throw error;
+      form.body.value = "";
+      if (!shown.has(data.id)) { shown.add(data.id); add(data); }
+    }, $(".err", form));
+  };
+}
+
+// Founder: everyone with a profile, newest conversation first.
+async function inbox() {
+  msgListener = null;
+  const [{ data: people }, { data: msgs }] = await Promise.all([
+    sb.from("users").select("full_name, email, prospect_id, prospects(company_name)").eq("role", "client").not("prospect_id", "is", null),
+    sb.from("messages").select("prospect_id, sender, body, created_at, read_at").order("created_at", { ascending: false }).limit(1000),
+  ]);
+  const byCo = new Map();
+  for (const u of people ?? []) if (!byCo.has(u.prospect_id)) byCo.set(u.prospect_id, { id: u.prospect_id, company: u.prospects?.company_name, who: u.full_name || u.email, last: null, unread: 0 });
+  for (const m of msgs ?? []) {
+    const c = byCo.get(m.prospect_id); if (!c) continue;
+    c.last ??= m;
+    if (m.sender === "client" && !m.read_at) c.unread++;
+  }
+  const list = [...byCo.values()].sort((a, b) => (b.last?.created_at ?? "").localeCompare(a.last?.created_at ?? ""));
+  main.innerHTML = `<h1>Messages</h1>
+    <p class="muted small">Customers show up here once they create their profile.</p>
+    <div class="inbox">${list.map((c) => `<a class="card" href="#messages/${c.id}"><div><b>${esc(c.company)}</b> <span class="small muted">${esc(c.who)}</span>
+      <div class="small muted">${c.last ? esc(c.last.body.slice(0, 90)) : "No messages yet"}</div></div>
+      <div style="text-align:right;flex:0 0 auto"><span class="badge">${c.unread || ""}</span><div class="small muted">${c.last ? fmt(c.last.created_at) : ""}</div></div></a>`).join("") || notice("No customers have created a profile yet.")}</div>`;
+}
+
+async function founderThread(prospectId, user) {
+  const { data: p } = await sb.from("prospects").select("company_name, contact_email").eq("id", prospectId).maybeSingle();
+  if (!p) return (main.innerHTML = notice("Customer not found."));
+  return threadView(prospectId, "founder", user.id, `<p class="small"><a href="#messages">← Messages</a> · <a href="#prospect/${prospectId}">Company details</a></p><h1>${esc(p.company_name)}</h1><p class="muted small">${esc(p.contact_email)}</p>`);
+}
+
+// Founder: paste emails to add customers before they sign up.
+function wireAddCustomers(done) {
+  const form = $("#add-customers");
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    busy($("button", form), "Adding…", async () => {
+      const lines = form.list.value.split(/\n/).map((l) => l.trim()).filter(Boolean);
+      const rows = [], bad = [];
+      for (const l of lines) {
+        const [email, ...rest] = l.split(/[,;\t]/).map((x) => x.trim());
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { bad.push(l); continue; }
+        rows.push({ contact_email: email.toLowerCase(), company_name: rest.join(", ") || email.split("@")[1], source: "added" });
+      }
+      if (!rows.length) throw new Error("No valid emails found. Put one per line, like: dana@oakline.com, Oakline Property");
+      const { data: have } = await sb.from("prospects").select("contact_email").in("contact_email", rows.map((r) => r.contact_email));
+      const known = new Set((have ?? []).map((h) => h.contact_email?.toLowerCase()));
+      const fresh = rows.filter((r, i) => !known.has(r.contact_email) && rows.findIndex((x) => x.contact_email === r.contact_email) === i);
+      if (fresh.length) { const { error } = await sb.from("prospects").insert(fresh); if (error) throw error; }
+      await done();
+      $("#msg").innerHTML = notice(`Added ${fresh.length} customer${fresh.length === 1 ? "" : "s"}.${rows.length - fresh.length ? ` ${rows.length - fresh.length} already on your list.` : ""}${bad.length ? ` Skipped ${bad.length} line(s) without a valid email.` : ""} When they create an account with that email, it links to them automatically.`);
+    }, $(".err", form));
+  };
+}
 
 // ---------- chat box (intake) ----------
 // ---------- request guide: industry → pain points → follow-up questions ----------
@@ -307,15 +438,19 @@ async function consolePage() {
     $("#switch").onclick = async () => { await sb.auth.signOut(); location.reload(); };
     return;
   }
-  renderNav([["#overview", "Overview"], ["#prospects", "Prospects"], ["#outreach", "Outreach"], ["#chats", "Requests"], ["#tools", "Tools"]], user);
+  renderNav([["#overview", "Overview"], ["#prospects", "Prospects"], ["#outreach", "Outreach"], ["#chats", "Requests"], ["#messages", `Messages<span class="badge" data-unread></span>`], ["#tools", "Tools"]], user);
+  founderUser = user;
   window.onhashchange = route;
+  listenForMessages("founder");
   route();
 }
 
+let founderUser = null;
 function route() {
   const [view, a, b, c] = (location.hash.slice(1) || "overview").split("/");
+  msgListener = null;
   main.innerHTML = `<p class="muted">Loading…</p>`;
-  const views = { overview, prospects: () => prospects(a), prospect: () => prospectDetail(a), outreach, chats, chat: () => chatDetail(a), tools, tool: () => toolDetail(a, b === "test" ? c : null) };
+  const views = { overview, prospects: () => prospects(a), prospect: () => prospectDetail(a), outreach, chats, chat: () => chatDetail(a), tools, tool: () => toolDetail(a, b === "test" ? c : null), messages: () => (a ? founderThread(a, founderUser) : inbox()) };
   (views[view] ?? overview)().catch((e) => (main.innerHTML = notice(e.message)));
 }
 
@@ -329,7 +464,8 @@ async function overview() {
   (emails ?? []).forEach((x) => (e[x.status] = (e[x.status] ?? 0) + 1));
   main.innerHTML = `<h1>Pipeline</h1><div class="stats">
     ${STAGES.map((s) => `<a class="card" href="#prospects/${s}"><span class="small muted">${s.replace("_", " ")}</span><b>${n[s]}</b></a>`).join("")}
-    <a class="card" href="#chats"><span class="small muted">requests sent</span><b>${count ?? 0}</b></a></div>
+    <a class="card" href="#chats"><span class="small muted">requests sent</span><b>${count ?? 0}</b></a>
+    <a class="card" href="#messages"><span class="small muted">unread messages</span><b>${unreadCount}</b></a></div>
     <h2>Outreach</h2><div class="stats">
       <a class="card" href="#outreach"><span class="small muted">emails sent</span><b>${e.sent + e.replied + e.not_interested}</b></a>
       <a class="card" href="#outreach"><span class="small muted">replies</span><b>${e.replied}</b></a>
@@ -365,6 +501,11 @@ async function prospects(status) {
         <button>Run</button>
       </div><div class="err small"></div></form>
     <details class="card" id="runs"><summary>Scouting history</summary><div class="small muted" style="margin-top:8px">Loading…</div></details>
+    <details class="card"><summary>Add customers by email</summary>
+      <form id="add-customers" style="display:grid;gap:8px;margin-top:10px">
+        <span class="small muted">One per line: email, then the company name if you know it. When they create an account with that email, their profile and messages are linked automatically.</span>
+        <textarea name="list" placeholder="dana@oakline.com, Oakline Property&#10;sam@brightsmile.com, Bright Smile Dental" required></textarea>
+        <div class="err small"></div><div><button>Add customers</button></div></form></details>
     <details class="card"><summary>Add a company by hand</summary>
       <form id="add" class="row" style="margin-top:10px">
         <input name="company_name" placeholder="Company" required><input name="website" placeholder="https://…">
@@ -399,6 +540,7 @@ async function prospects(status) {
       await prospects(status); $("#msg").innerHTML = notice(`Scouting added ${r.added} new companies.`);
     }, $(".err", e.target));
   };
+  wireAddCustomers(() => prospects(status));
   $("#add").onsubmit = async (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
@@ -427,6 +569,7 @@ async function prospects(status) {
 async function prospectDetail(id) {
   const { data: p } = await sb.from("prospects").select("*").eq("id", id).maybeSingle();
   if (!p) return (main.innerHTML = notice("Prospect not found."));
+  const { data: account } = await sb.from("users").select("full_name, email").eq("prospect_id", id).eq("role", "client").limit(1).maybeSingle();
   const [{ data: emails }, { data: reqs }, { data: access }] = await Promise.all([
     sb.from("outreach_emails").select("*").eq("prospect_id", id).order("sent_at", { ascending: false }),
     sb.from("chats").select("id, created_at, completed_at").eq("prospect_id", id).order("created_at", { ascending: false }),
@@ -451,6 +594,7 @@ async function prospectDetail(id) {
     <h2>Emails (${emails?.length ?? 0})</h2>
     ${(emails ?? []).map((m) => `<details class="card"><summary>${pill(m.status)} <b>${esc(m.subject)}</b> <span class="small muted">· ${m.step ? `follow-up ${m.step}` : "first email"} · ${fmt(m.sent_at)}</span></summary>
       ${m.error ? `<p class="err small">${esc(m.error)}</p>` : ""}<div class="small" style="white-space:pre-wrap;margin-top:10px">${esc(m.body)}</div></details>`).join("") || `<p class="muted small">No emails yet.</p>`}
+    <h2>Messages</h2>${account ? `<a class="card" style="display:block" href="#messages/${id}">Open conversation with ${esc(account.full_name || account.email)} →</a>` : `<p class="muted small">Messages open once they create their profile${p.contact_email ? ` with ${esc(p.contact_email)}` : ""}.</p>`}
     <h2>Requests</h2>
     ${(reqs ?? []).map((c) => `<a class="card" style="display:block" href="#chat/${c.id}">${c.completed_at ? pill("sent") : `<span class="pill trial">in progress</span>`} <span class="small muted">${fmt(c.created_at)}</span></a>`).join("") || `<p class="muted small">No requests yet.</p>`}
     <h2>Tools</h2>
@@ -602,11 +746,18 @@ function recPanel(r) {
     <p class="small"><b>Reuse:</b> ${esc(r.reuse)}</p>
     <p class="small" style="margin-bottom:4px"><b>How to build it</b></p><ol class="small" style="margin-top:0">${li(r.build_steps)}</ol>
     ${(r.risks ?? []).length ? `<p class="small" style="margin-bottom:4px"><b>Watch out for</b></p><ul class="small" style="margin-top:0">${li(r.risks)}</ul>` : ""}
-    ${(r.questions ?? []).length ? `<p class="small" style="margin-bottom:4px"><b>Ask the client first</b></p><ul class="small" style="margin-top:0">${li(r.questions)}</ul>` : ""}`;
+    ${(r.questions ?? []).length ? `<p class="small" style="margin-bottom:4px"><b>Ask the client first</b></p><ul class="small" style="margin-top:0">${li(r.questions)}</ul>` : ""}
+    ${r.build_prompt ? `<div class="row" style="justify-content:space-between;align-items:center;margin:16px 0 6px"><b>Build prompt</b><button type="button" class="ghost small" data-copy>Copy prompt</button></div>
+      <pre data-prompt style="white-space:pre-wrap;max-height:320px;overflow:auto;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:13px;margin:0">${esc(r.build_prompt)}</pre>` : ""}`;
 }
 
 function wireRec(chatId) {
   const btn = $("#rec-go"), rate = $("#rec-rate");
+  $("#rec").onclick = async (e) => {
+    if (!e.target.matches("[data-copy]")) return;
+    await navigator.clipboard.writeText($("[data-prompt]", $("#rec")).textContent);
+    e.target.textContent = "Copied!"; setTimeout(() => (e.target.textContent = "Copy prompt"), 1500);
+  };
   rate.value = localStorage.getItem("a2mate-rate") || rate.value;
   btn.onclick = async () => {
     localStorage.setItem("a2mate-rate", rate.value);
@@ -735,10 +886,12 @@ async function appPage() {
     $("#switch").onclick = async () => { await sb.auth.signOut(); location.reload(); };
     return;
   }
-  renderNav([["app.html#", "My tools"], ["index.html#chat", "Request a tool"], ["app.html#profile", "Profile"]], user);
+  renderNav([["app.html#", "My tools"], ["app.html#messages", `Messages<span class="badge" data-unread></span>`], ["index.html#chat", "Request a tool"], ["app.html#profile", "Profile"]], user);
   // New customers create their profile (name + company) before anything else.
-  if (!user.prospect_id) return profileView(user, true);
+  // If you added their email already, the company is filled in for them.
+  if (!user.prospect_id || !user.full_name) return profileView(user, true);
   window.onhashchange = () => clientRoute(user);
+  listenForMessages("client");
   clientRoute(user);
 }
 
@@ -774,7 +927,9 @@ async function profileView(user, isNew) {
 
 async function clientRoute(user) {
   const [view, slug] = location.hash.slice(1).split("/");
+  msgListener = null;
   if (view === "profile") return profileView(user, false);
+  if (view === "messages") return threadView(user.prospect_id, "client", user.id, `<h1>Messages</h1><p class="muted small">Talk with the Ä2mate team about your requests and tools. You'll see a red number at the top when there's something new.</p>`);
   const { data: rows } = await sb.from("tool_access").select("*, tools(*)").eq("prospect_id", user.prospect_id);
   const active = (a) => a.status === "subscribed" || (a.status === "trial" && new Date(a.trial_ends_at) > Date.now());
 
@@ -788,7 +943,9 @@ async function clientRoute(user) {
   }
 
   const qs = new URLSearchParams(location.search);
+  const { count: unread } = await sb.from("messages").select("id", { count: "exact", head: true }).eq("sender", "founder").is("read_at", null);
   main.innerHTML = `<h1>Your tools</h1>
+    ${unread ? `<a href="#messages" class="notice" style="display:block">You have ${unread} new message${unread === 1 ? "" : "s"} from Ä2mate. Open messages →</a>` : ""}
     ${qs.get("subscribed") ? notice("Thanks — your subscription is active.") : ""}<div class="err small" id="err"></div>
     ${(rows ?? []).map((a) => `<div class="card"><div class="row" style="align-items:center">
       <div style="flex:3"><b>${esc(a.tools.name)}</b> ${pill(a.status)}
@@ -805,27 +962,90 @@ async function clientRoute(user) {
 function loginView(mode = location.hash === "#signup" ? "signup" : "signin") {
   renderNav([], null);
   const signup = mode === "signup", founder = mode === "founder";
+  const back = location.origin + location.pathname;
   main.innerHTML = `<div class="card center">
     <h1>${signup ? "Create your account" : founder ? "Founder sign-in" : "Sign in"}</h1>
-    <p class="muted small">${signup ? "Enter your work email. We'll send a link to finish setting up your account." : "We'll email you a sign-in link. No password needed."}</p>
-    <form style="display:grid;gap:10px"><input type="email" name="email" placeholder="you@company.com" required>
-    <button>${signup ? "Create account" : "Email me a link"}</button><div class="err small"></div></form>
+    <form style="display:grid;gap:10px">
+      <input type="email" name="email" placeholder="you@company.com" autocomplete="email" required>
+      ${signup ? `<input type="email" name="email2" placeholder="Type your email again" autocomplete="off" required>` : ""}
+      <input type="password" name="password" placeholder="${signup ? "Choose a password (8+ characters)" : "Password"}" autocomplete="${signup ? "new-password" : "current-password"}" minlength="${signup ? 8 : 1}" required>
+      <button type="submit">${signup ? "Create account" : "Sign in"}</button>
+      <div class="err small"></div>
+      ${signup ? "" : `<a href="#" class="small" data-forgot>Forgot password?</a>`}
+    </form>
     <p class="small" style="margin:14px 0 0">${founder ? `Customer? <a href="app.html">Sign in here</a>` : signup ? `Already have an account? <a href="#signin" data-mode="signin">Sign in</a>` : `New here? <a href="#signup" data-mode="signup">Create an account</a>`}</p></div>`;
   const modeLink = $("[data-mode]", main);
   if (modeLink) modeLink.onclick = (e) => { e.preventDefault(); loginView(e.target.dataset.mode); };
+  const form = $("form", main), err = $(".err", form);
+  const email = () => form.email.value.trim();
+  // After an email goes out: type the code from the email here (no link tapping needed), or use the link.
+  const sent = (what, type) => {
+    const addr = email();
+    main.innerHTML = `<div class="card center"><h1>Check your inbox</h1><p>We sent ${what} to <b>${esc(addr)}</b>.</p>
+      ${type ? `<form style="display:grid;gap:10px"><input name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="Code from the email" required>
+        <button type="submit">Continue</button><div class="err small"></div></form>
+        <p class="small muted">No code in the email? Use the link in it instead.</p>` : ""}
+      <p class="small muted">On a phone or tablet: if tapping the link in Gmail doesn't open the site, press and hold the link, choose <b>Copy link</b>, then paste it into Chrome's address bar.</p></div>`;
+    const f = $("form", main);
+    if (f) f.onsubmit = (e) => {
+      e.preventDefault();
+      busy($("button", f), "Checking…", async () => {
+        const { error } = await sb.auth.verifyOtp({ email: addr, token: f.code.value.replace(/\s/g, ""), type });
+        if (error) throw new Error(/expired|invalid/i.test(error.message) ? "That code is wrong or has expired. Check the newest email, or ask for a new one." : error.message);
+        if (type === "recovery") return newPasswordView();
+        location.reload();
+      }, $(".err", f));
+    };
+  };
+  const needEmail = () => { if (!email() || !form.email.checkValidity()) throw new Error("Enter your email first."); };
+
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    busy($("[type=submit]", form), signup ? "Creating…" : "Signing in…", async () => {
+      if (signup) {
+        if (email().toLowerCase() !== form.email2.value.trim().toLowerCase()) throw new Error("The two emails don't match. You'll need this email if you ever forget your password.");
+        const { data, error } = await sb.auth.signUp({ email: email(), password: form.password.value, options: { emailRedirectTo: back } });
+        if (error) throw error;
+        if (data.session) return location.reload();
+        return sent("an email to confirm your account", "signup");
+      }
+      const { error } = await sb.auth.signInWithPassword({ email: email(), password: form.password.value });
+      if (error) throw new Error(/invalid login/i.test(error.message) ? "Wrong email or password. No password yet? Tap Forgot password to set one." : error.message);
+      location.reload();
+    }, err);
+  };
+  const forgot = $("[data-forgot]", form);
+  if (forgot) forgot.onclick = (e) => {
+    e.preventDefault();
+    busy(forgot, "Sending…", async () => {
+      needEmail();
+      const { error } = await sb.auth.resetPasswordForEmail(email(), { redirectTo: back });
+      if (error) throw error;
+      sent("an email to set a new password", "recovery");
+    }, err);
+  };
+}
+
+// Opened from a "set a new password" email.
+async function newPasswordView() {
+  renderNav([], null);
+  main.innerHTML = `<div class="card center"><h1>Set a new password</h1>
+    <form style="display:grid;gap:10px">
+      <input type="password" name="p1" placeholder="New password (8+ characters)" minlength="8" autocomplete="new-password" required>
+      <input type="password" name="p2" placeholder="Type it again" minlength="8" autocomplete="new-password" required>
+      <button type="submit">Save password</button><div class="err small"></div></form></div>`;
   const form = $("form", main);
   form.onsubmit = (e) => {
     e.preventDefault();
-    busy($("button", form), "Sending…", async () => {
-      const { error } = await sb.auth.signInWithOtp({
-        email: form.email.value.trim(),
-        options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: signup },
-      });
-      if (error) throw new Error(!signup && /sign ?ups? not allowed|not found/i.test(error.message) ? "No account found for that email. Create an account first." : error.message);
-      main.innerHTML = `<div class="card center"><h1>Check your inbox</h1><p>We sent a link to <b>${esc(form.email.value)}</b>. Open it on this device.</p></div>`;
+    busy($("button", form), "Saving…", async () => {
+      if (form.p1.value !== form.p2.value) throw new Error("The two passwords don't match.");
+      const { error } = await sb.auth.updateUser({ password: form.p1.value });
+      if (error) throw error;
+      location.replace(location.pathname);
     }, $(".err", form));
   };
 }
 
 // ---------- start ----------
-({ index: home, console: consolePage, app: appPage })[page]?.();
+if (recovering) newPasswordView();
+else ({ index: home, console: consolePage, app: appPage })[page]?.();
