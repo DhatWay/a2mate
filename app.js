@@ -687,7 +687,7 @@ async function outreach() {
 }
 
 async function chats() {
-  const { data, error } = await sb.from("chats").select("id, summary, transcript, pricing, created_at, completed_at, prospects(company_name, contact_email)")
+  const { data, error } = await sb.from("chats").select("id, summary, transcript, pricing, created_at, completed_at, prospects(company_name, contact_email), quotes(status, created_at)")
     .order("created_at", { ascending: false }).limit(200);
   if (error) throw error;
   main.innerHTML = `<h1>Requests</h1>
@@ -696,6 +696,7 @@ async function chats() {
       const preview = c.summary || (c.transcript ?? []).find((t) => t.role === "user")?.content || "";
       return `<a class="card" href="#chat/${c.id}" style="display:block;color:inherit">
         <b>${esc(c.prospects?.company_name ?? "Unknown")}</b> ${c.completed_at ? pill("sent") : `<span class="pill trial">in progress</span>`}
+        ${(c.quotes ?? []).length ? quotePill([...c.quotes].sort((a, b) => b.created_at.localeCompare(a.created_at))[0].status).replace("waiting for answer", "quote sent") : ""}
         ${(c.transcript ?? []).some((t) => t.role === "error") ? `<span class="pill failed" style="background:#fee4e4;color:#dc2626">AI error</span>` : ""}
         ${c.pricing ? `<span class="pill" style="background:#efe7ff;color:#6d28d9">$${c.pricing.suggested}/mo</span>` : ""}
         <span class="small muted">${esc(c.prospects?.contact_email)} · ${new Date(c.completed_at || c.created_at).toLocaleString()}</span>
@@ -810,9 +811,90 @@ function wireRec(chatId) {
   };
 }
 
+// ---------- quotes (invoice-style offer the customer can accept) ----------
+(() => {
+  const st = document.createElement("style");
+  st.textContent = `.invoice{background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:var(--shadow-sm);margin-bottom:16px}
+  .invoice .head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-bottom:2px solid var(--line);padding-bottom:12px;margin-bottom:12px}
+  .invoice .head img{height:40px}
+  .invoice table{width:100%;border-collapse:collapse;box-shadow:none;margin:8px 0}
+  .invoice td{padding:8px 4px;border-bottom:1px solid var(--line)}
+  .invoice td:last-child{text-align:right;white-space:nowrap;font-weight:700}
+  .invoice .total td{border-bottom:0;font-size:18px}`;
+  document.head.append(st);
+})();
+const money = (n) => `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
+const QUOTE_PILL = { sent: "background:#e0f2fe;color:#0369a1", accepted: "background:#d9fbe9;color:#059669", declined: "background:#fee4e4;color:#dc2626" };
+const quotePill = (st) => `<span class="pill" style="${QUOTE_PILL[st] ?? ""}">${st === "sent" ? "waiting for answer" : esc(st)}</span>`;
+
+function invoiceHTML(q, company) {
+  return `<div class="invoice">
+    <div class="head"><div><img src="logo.png" alt="Ä2mate"><div class="small muted" style="margin-top:6px">Quote #${esc(q.number)} · ${fmt(q.created_at)}</div></div>
+      <div style="text-align:right"><div class="small muted">Prepared for</div><b>${esc(company)}</b><div style="margin-top:6px">${quotePill(q.status)}</div></div></div>
+    <h3 style="margin:0 0 4px">${esc(q.title)}</h3>
+    ${q.description ? `<p class="small" style="margin:0 0 8px;white-space:pre-wrap">${esc(q.description)}</p>` : ""}
+    <table>
+      ${Number(q.setup_price) ? `<tr><td>One-time setup</td><td>${money(q.setup_price)}</td></tr>` : ""}
+      <tr><td>Monthly subscription</td><td>${money(q.monthly_price)} / month</td></tr>
+      ${q.trial_days ? `<tr><td>Free trial before billing starts</td><td>${esc(q.trial_days)} days</td></tr>` : ""}
+      <tr class="total"><td>Due today</td><td>$0</td></tr>
+    </table>
+    ${q.notes ? `<p class="small muted" style="white-space:pre-wrap;margin:8px 0 0">${esc(q.notes)}</p>` : ""}
+    <p class="small muted" style="margin:10px 0 0">No payment is taken when you accept. We set up your tool, you try it free, and billing starts only after the trial.</p>
+  </div>`;
+}
+
+function printQuote(q, company) {
+  const w = window.open("", "_blank");
+  if (!w) return;
+  w.document.write(`<!doctype html><html><head><title>Ä2mate quote #${esc(q.number)}</title><link rel="stylesheet" href="${new URL("styles.css", location.href)}">
+    <style>body{padding:24px;background:#fff}.invoice{box-shadow:none}img{height:40px}</style></head><body>${invoiceHTML(q, company).replace('src="logo.png"', `src="${new URL("logo.png", location.href)}"`)}
+    <script>setTimeout(() => print(), 400)<\/script></body></html>`);
+  w.document.close();
+}
+
+// Founder: the "Send quote" form on a request, filled in from Gemini's recommendation or the calculator.
+function quotePanel(c, quotes) {
+  const r = c.recommendation && !c.recommendation.error ? c.recommendation : {};
+  const monthly = r.monthly_price ?? c.pricing?.suggested ?? "";
+  const field = (n, label, v, type = "text") => `<label style="display:grid;gap:4px"><span class="small muted">${label}</span><input name="${n}" type="${type}" ${type === "number" ? 'min="0" step="1"' : ""} value="${esc(v)}" ${n === "title" || n === "monthly_price" ? "required" : ""}></label>`;
+  return `${quotes.map((q) => `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+      <div><b>Quote #${esc(q.number)}</b> · ${esc(q.title)} · ${money(q.setup_price)} setup + ${money(q.monthly_price)}/mo</div>
+      <div>${quotePill(q.status)} <span class="small muted">${fmt(q.responded_at || q.created_at)}</span></div></div>`).join("")}
+    <form id="quote" class="card" style="display:grid;gap:12px">
+      <p class="small muted" style="margin:0">Check the numbers, then send. The customer sees it in their account with an alert, and can accept (subscribe) or decline.</p>
+      <div style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
+        ${field("title", "Tool name", r.tool_name ?? "")}${field("setup_price", "One-time setup ($)", r.setup_price ?? 0, "number")}
+        ${field("monthly_price", "Monthly price ($)", monthly, "number")}${field("trial_days", "Free trial (days)", 14, "number")}
+      </div>
+      <label style="display:grid;gap:4px"><span class="small muted">What it does (shown to the customer)</span><textarea name="description">${esc(r.what_it_does ?? "")}</textarea></label>
+      <label style="display:grid;gap:4px"><span class="small muted">Note to the customer (optional)</span><input name="notes" placeholder="e.g. Includes setup on your shared inbox and one round of changes."></label>
+      <div class="err small"></div><div class="right"><button type="submit">Send quote to customer</button></div>
+    </form>`;
+}
+
+function wireQuote(c) {
+  const form = $("#quote");
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(form));
+    busy($("[type=submit]", form), "Sending…", async () => {
+      const { data: q, error } = await sb.from("quotes").insert({
+        prospect_id: c.prospect_id, chat_id: c.id, title: f.title.trim(), description: f.description.trim() || null, notes: f.notes.trim() || null,
+        setup_price: Number(f.setup_price) || 0, monthly_price: Number(f.monthly_price) || 0, trial_days: Number(f.trial_days) || 0,
+      }).select().single();
+      if (error) throw error;
+      await sb.from("messages").insert({ prospect_id: c.prospect_id, sender: "founder", sender_id: founderUser?.id,
+        body: `📄 I've sent you quote #${q.number} for "${q.title}": ${money(q.setup_price)} setup + ${money(q.monthly_price)}/month, with a ${q.trial_days}-day free trial. Open "My tools" to review it and accept or decline.` });
+      chatDetail(c.id);
+    }, $(".err", form));
+  };
+}
+
 async function chatDetail(id) {
   const { data: c } = await sb.from("chats").select("*, prospects(*)").eq("id", id).maybeSingle();
   if (!c) return (main.innerHTML = notice("Chat not found."));
+  const { data: quotes } = await sb.from("quotes").select("*").eq("chat_id", id).order("created_at");
   const p = c.prospects ?? {};
   main.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center"><p class="small" style="margin:0"><a href="#chats">← Requests</a></p><button class="ghost small" id="del-chat">Delete this request</button></div>
     <h1>${esc(p.company_name ?? "Chat")}</h1>
@@ -826,6 +908,7 @@ async function chatDetail(id) {
         <label class="small muted" style="display:flex;align-items:center;gap:6px">Your rate $<input id="rec-rate" type="number" min="1" value="${esc(c.recommendation?.hourly_rate ?? 75)}" style="width:80px">/h</label>
         <button id="rec-go">${c.recommendation ? "Regenerate" : "Get recommendation"}</button></div></div>
     <h2>Price calculator <span class="small muted" style="font-weight:600">manual backup</span></h2>${pricingPanel(c)}
+    <h2>Quote for the customer</h2>${c.prospect_id ? quotePanel(c, quotes ?? []) : `<p class="muted small">This request isn't linked to a company.</p>`}
     <h2>Files (${(c.files ?? []).length})</h2><div id="files" class="card">${(c.files ?? []).length ? "Loading…" : `<span class="muted small">No files attached.</span>`}</div>
     <h2>Transcript</h2>${(c.transcript ?? []).map((t) => t.role === "error"
       ? `<div class="bubble" style="background:#fee4e4;color:#b91c1c;border:1px solid #fca5a5">⚠ ${esc(t.content)}</div>`
@@ -836,6 +919,7 @@ async function chatDetail(id) {
   };
   wirePricing(id);
   wireRec(id);
+  if (c.prospect_id) wireQuote(c);
   if ((c.files ?? []).length) {
     const items = await Promise.all(c.files.map(async (f) => {
       const { data } = await sb.storage.from("request-files").createSignedUrl(f.path, 3600);
@@ -987,7 +1071,15 @@ async function clientRoute(user) {
 
   const qs = new URLSearchParams(location.search);
   const { count: unread } = await sb.from("messages").select("id", { count: "exact", head: true }).eq("sender", "founder").is("read_at", null);
-  main.innerHTML = `<h1>Your tools</h1>
+  const [{ data: quotes }, { data: co }] = await Promise.all([
+    sb.from("quotes").select("*").order("created_at", { ascending: false }),
+    sb.from("prospects").select("company_name").eq("id", user.prospect_id).maybeSingle(),
+  ]);
+  const company = co?.company_name ?? "";
+  const open = (quotes ?? []).filter((q) => q.status === "sent"), done = (quotes ?? []).filter((q) => q.status !== "sent");
+  main.innerHTML = `${open.length ? `<h1>New quote${open.length > 1 ? "s" : ""} for you</h1>
+    ${open.map((q) => `${invoiceHTML(q, company)}<div class="right" style="margin:-4px 0 24px"><button class="ghost" data-print="${q.id}">Print / save PDF</button><button class="ghost" data-answer="no" data-id="${q.id}">Decline</button><button data-answer="yes" data-id="${q.id}">Accept &amp; subscribe</button></div>`).join("")}<div class="err small" id="qerr"></div>` : ""}
+    <h1>Your tools</h1>
     ${unread ? `<a href="#messages" class="notice" style="display:block">You have ${unread} new message${unread === 1 ? "" : "s"} from Ä2mate. Open messages →</a>` : ""}
     ${qs.get("subscribed") ? notice("Thanks — your subscription is active.") : ""}<div class="err small" id="err"></div>
     ${(rows ?? []).map((a) => `<div class="card"><div class="row" style="align-items:center">
@@ -1000,6 +1092,18 @@ async function clientRoute(user) {
       </div></div></div>`).join("") || `<div class="card"><b>No tools yet.</b><p class="muted small" style="margin:6px 0 0">Tell us what you'd like built and we'll set up your free trial. <a href="index.html#chat">Start the conversation</a></p></div>`}`;
   document.querySelectorAll("[data-pay]").forEach((b) => (b.onclick = () =>
     busy(b, "Opening…", async () => { location.href = (await api(b.dataset.pay, { slug: b.dataset.slug })).url; }, $("#err"))));
+  if (done.length) main.insertAdjacentHTML("beforeend", `<h2>Past quotes</h2>${done.map((q) => `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><b>Quote #${esc(q.number)}</b> · ${esc(q.title)} · ${money(q.monthly_price)}/mo</div><div>${quotePill(q.status)} <button class="ghost small" data-print="${q.id}">Print</button></div></div>`).join("")}`);
+  document.querySelectorAll("[data-print]").forEach((b) => (b.onclick = () => printQuote(quotes.find((q) => q.id === b.dataset.print), company)));
+  document.querySelectorAll("[data-answer]").forEach((b) => (b.onclick = () => {
+    const yes = b.dataset.answer === "yes";
+    if (!yes && !confirm("Decline this quote?")) return;
+    busy(b, yes ? "Accepting…" : "Declining…", async () => {
+      const { error } = await sb.rpc("respond_quote", { p_id: b.dataset.id, p_accept: yes });
+      if (error) throw error;
+      await clientRoute(user);
+      $("main").insertAdjacentHTML("afterbegin", notice(yes ? "Thanks! You accepted the quote. We'll set up your tool and start your free trial. You'll get a message here when it's ready." : "Got it, the quote was declined. Feel free to message us with any questions."));
+    }, $("#qerr"));
+  }));
 }
 
 function loginView(mode = location.hash === "#signup" ? "signup" : "signin") {
