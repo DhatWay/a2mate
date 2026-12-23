@@ -80,7 +80,7 @@ function renderNav(links, user) {
     ${signedIn ? `<span class="small who-tag">${esc(user.email)}</span><button class="ghost small" id="signout">Sign out</button>` : (page === "console" ? "" : `<a href="app.html#signin">Sign in</a><a href="app.html#signup">Create account</a>`)}`;
   $("#install").hidden = !installEvent;
   $("#install").onclick = async () => { await installEvent.prompt(); installEvent = null; $("#install").hidden = true; };
-  if (signedIn) $("#signout").onclick = async () => { await sb.auth.signOut(); location.href = "index.html"; };
+  if (signedIn) $("#signout").onclick = async () => { await sb.auth.signOut({ scope: "local" }); location.href = "index.html"; };
 }
 window.addEventListener("beforeinstallprompt", (e) => {
   e.preventDefault(); installEvent = e;
@@ -439,7 +439,7 @@ async function consolePage() {
   if (!user) return loginView("founder");
   if (user.role !== "founder") { // nothing here for other accounts: sign them out quietly
     quietSignOut = true;
-    await sb.auth.signOut();
+    await sb.auth.signOut({ scope: "local" });
     return loginView("founder", "Wrong email or password.");
   }
   renderNav([["#overview", "Overview"], ["#prospects", "Prospects"], ["#outreach", "Outreach"], ["#chats", "Requests"], ["#messages", `Messages<span class="badge" data-unread></span>`], ["#tools", "Tools"]], user);
@@ -1032,11 +1032,7 @@ async function toolDetail(id, testProspect) {
 async function appPage() {
   const user = await me();
   if (!user) return loginView();
-  if (user.role === "founder") { // customer pages never show anything for the founder account
-    quietSignOut = true;
-    await sb.auth.signOut();
-    return loginView("signin", "Wrong email or password.");
-  }
+  if (user.role === "founder") return toDashboard();
   renderNav([["app.html#", "My tools"], ["app.html#messages", `Messages<span class="badge" data-unread></span>`], ["index.html#chat", "Request a tool"], ["app.html#profile", "Profile"]], user);
   // New customers create their profile (name + company) before anything else.
   // If you added their email already, the company is filled in for them.
@@ -1246,6 +1242,46 @@ async function newPasswordView() {
     }, $(".err", form));
   };
 }
+
+// The founder signed in on a customer page: move the sign-in over to the dashboard and open it.
+async function toDashboard() {
+  quietSignOut = true;
+  main.innerHTML = `<p class="muted">Signing in…</p>`;
+  const { data } = await sb.auth.getSession();
+  if (data.session) {
+    const dash = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storageKey: "a2mate-founder" } });
+    await dash.auth.setSession({ access_token: data.session.access_token, refresh_token: data.session.refresh_token });
+  }
+  await sb.auth.signOut({ scope: "local" });
+  location.replace("console.html");
+}
+
+// ---------- show / hide password (the eye button) ----------
+(() => {
+  const st = document.createElement("style");
+  st.textContent = `.pw-wrap{position:relative;display:block}.pw-wrap input{width:100%;padding-right:52px}
+  .pw-eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:0;box-shadow:none;padding:8px;min-width:0;cursor:pointer;color:var(--muted,#667);line-height:0}
+  .pw-eye:hover,.pw-eye:active{background:none;transform:translateY(-50%)}`;
+  document.head.append(st);
+  const EYE = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>`;
+  const EYE_OFF = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.9 17.9A10.4 10.4 0 0 1 12 19C5 19 1 12 1 12a18.5 18.5 0 0 1 5.1-5.9M9.9 5.2A9.6 9.6 0 0 1 12 5c7 0 11 7 11 7a18.6 18.6 0 0 1-2.2 3.2M14.1 14.1a3 3 0 1 1-4.2-4.2"/><path d="M1 1l22 22"/></svg>`;
+  const addEyes = () => document.querySelectorAll('input[type="password"]:not([data-eye])').forEach((inp) => {
+    inp.dataset.eye = "1";
+    const wrap = document.createElement("span");
+    wrap.className = "pw-wrap";
+    inp.replaceWith(wrap); wrap.append(inp);
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "pw-eye"; b.innerHTML = EYE; b.setAttribute("aria-label", "Show password");
+    b.onclick = () => {
+      const show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      b.innerHTML = show ? EYE_OFF : EYE; b.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      inp.focus();
+    };
+    wrap.append(b);
+  });
+  new MutationObserver(addEyes).observe(document.getElementById("main"), { childList: true, subtree: true });
+})();
 
 // ---------- start ----------
 // Wait until the sign-in library has read the address, so a reset link always opens "Set a new password".
