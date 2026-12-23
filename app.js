@@ -384,6 +384,63 @@ function ToolRunner(el, spec, prospectId) {
 // =====================================================================
 // HOME (landing + chat)
 // =====================================================================
+// ---------- home page artwork (inline SVG, no image files) ----------
+const ICON = {
+  home: '<path d="M3 11l9-7 9 7v9H3z"/><path d="M14 20v-5l3-3 2 2-3 3"/>',
+  tooth: '<path d="M7 3c-3 0-4 3-3 6 1 2 1 4 2 8 .5 2 2 3 2.5 1L10 13h4l1.5 5c.5 2 2 1 2.5-1 1-4 1-6 2-8 1-3 0-6-3-6-2 0-3 1-5 1S9 3 7 3z"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/>',
+  scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 7.5L20 18M8.5 16.5L20 6"/>',
+  fork: '<path d="M7 3v8M4 3v5a3 3 0 006 0V3M7 11v10M17 3c-2 2-3 5-3 8h3v10"/>',
+  scale: '<path d="M12 3v18M7 21h10M5 7h14M5 7l-3 6a3 3 0 006 0zM19 7l-3 6a3 3 0 006 0z"/>',
+  calc: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>',
+  dumbbell: '<path d="M6 7v10M3 9v6M18 7v10M21 9v6M6 12h12"/>',
+  car: '<path d="M5 16l1.5-5a2 2 0 012-1.5h7a2 2 0 012 1.5L19 16"/><rect x="3" y="16" width="18" height="3" rx="1"/><circle cx="7" cy="19.5" r="1.5"/><circle cx="17" cy="19.5" r="1.5"/>',
+  cart: '<path d="M3 4h2l2.5 11h11l2-8H6.5"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/>',
+  building: '<rect x="5" y="3" width="14" height="18" rx="1"/><path d="M9 7h2M13 7h2M9 11h2M13 11h2M9 15h2M13 15h2M11 21v-3h2v3"/>',
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+  sparkle: '<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
+  leaf: '<path d="M5 19C5 10 10 4 20 4c0 10-6 15-15 15z"/><path d="M5 19l8-8"/>',
+  paw: '<circle cx="6" cy="10" r="2"/><circle cx="10" cy="6" r="2"/><circle cx="14" cy="6" r="2"/><circle cx="18" cy="10" r="2"/><path d="M12 12c-3 0-6 4-5 6.5 1 1.5 3 .5 5 .5s4 1 5-.5c1-2.5-2-6.5-5-6.5z"/>',
+  pulse: '<path d="M3 12h4l2-5 4 10 2-5h6"/>',
+  book: '<path d="M4 5a2 2 0 012-2h13v15H6a2 2 0 00-2 2z"/><path d="M4 20a2 2 0 002 1h13v-3"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  percent: '<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M9.5 17.5l5-5"/><circle cx="10" cy="13" r=".8"/><circle cx="14" cy="17" r=".8"/>',
+  people: '<circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0112 0"/><circle cx="17" cy="9" r="2.5"/><path d="M15.5 14.5A5 5 0 0121 20"/>',
+  doc: '<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 10h8"/>',
+  bell: '<path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/><path d="M10 20a2 2 0 004 0"/>',
+  dollar: '<circle cx="12" cy="12" r="9"/><path d="M15 9c-.5-1-1.5-1.5-3-1.5s-3 .8-3 2.2c0 3 6 1.5 6 4.6 0 1.4-1.5 2.2-3 2.2s-2.5-.5-3-1.5M12 6v12"/>',
+  chart: '<path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12 16V8M16 16v-6"/>',
+  wand: '<path d="M4 20L16 8M14 6l4 4"/><path d="M18 3v3M16.5 4.5h3M7 4v2M6 5h2M20 13v2M19 14h2"/>',
+};
+const INDUSTRY_ICONS = ["home", "tooth", "key", "scissors", "fork", "scale", "calc", "dumbbell", "car", "cart", "building", "shield", "sparkle", "leaf", "paw", "pulse", "book", "camera", "percent", "people"];
+const icon = (k, size = 24) => `<svg class="ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="url(#a2g)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k] ?? ICON.wand}</svg>`;
+// One shared gradient (cyan → blue → violet) that every icon uses.
+const ART_DEFS = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="a2g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2eedee"/><stop offset=".5" stop-color="#35a8f7"/><stop offset="1" stop-color="#8d3ce4"/></linearGradient></defs></svg>`;
+// Hero picture: messy manual work on the left, the tool in the middle, finished work on the right.
+const HERO_ART = `<svg class="hero-art" viewBox="0 0 640 240" role="img" aria-label="Manual work going into an automation tool and coming out done">
+  <defs><linearGradient id="a2h" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2eedee"/><stop offset=".5" stop-color="#35a8f7"/><stop offset="1" stop-color="#8d3ce4"/></linearGradient>
+    <filter id="a2s" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#151937" flood-opacity=".14"/></filter></defs>
+  <g filter="url(#a2s)">
+    <g transform="rotate(-8 95 120)"><rect x="40" y="56" width="110" height="136" rx="10" fill="#fff" stroke="#e3e6ef"/></g>
+    <g transform="rotate(5 110 120)"><rect x="56" y="48" width="110" height="136" rx="10" fill="#fff" stroke="#e3e6ef"/>
+      <path d="M74 76h70M74 94h56M74 112h66M74 130h40M74 148h60" stroke="#c9cede" stroke-width="6" stroke-linecap="round"/></g>
+    <circle cx="160" cy="54" r="24" fill="#fff" stroke="#e3e6ef"/><path d="M160 40v14l9 7" stroke="#151937" stroke-width="4" fill="none" stroke-linecap="round"/>
+  </g>
+  <path d="M196 120h70" stroke="url(#a2h)" stroke-width="5" stroke-linecap="round" stroke-dasharray="2 12"/>
+  <g filter="url(#a2s)"><rect x="268" y="56" width="128" height="128" rx="30" fill="#151937"/>
+    <path d="M332 82l34 13v24c0 21-15 33-34 38-19-5-34-17-34-38V95z" fill="none" stroke="url(#a2h)" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M318 124l11 11 21-23" fill="none" stroke="url(#a2h)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="282" cy="70" r="4" fill="#2eedee"/><circle cx="382" cy="170" r="4" fill="#8d3ce4"/></g>
+  <path d="M398 120h64" stroke="url(#a2h)" stroke-width="5" stroke-linecap="round"/><path d="M452 110l12 10-12 10" stroke="#8d3ce4" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <g filter="url(#a2s)"><rect x="474" y="46" width="132" height="148" rx="14" fill="#fff" stroke="#e3e6ef"/>
+    ${[78, 112, 146].map((y) => `<circle cx="500" cy="${y}" r="11" fill="url(#a2h)"/><path d="M495 ${y}l4 4 7-8" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M520 ${y}h62" stroke="#c9cede" stroke-width="6" stroke-linecap="round"/>`).join("")}
+    <text x="540" y="182" text-anchor="middle" font-size="13" font-weight="800" fill="#151937">Done</text></g>
+  <text x="110" y="226" text-anchor="middle" font-size="14" font-weight="700" fill="#6b7190">Work done by hand</text>
+  <text x="332" y="226" text-anchor="middle" font-size="14" font-weight="700" fill="#6b7190">Your custom tool</text>
+  <text x="540" y="226" text-anchor="middle" font-size="14" font-weight="700" fill="#6b7190">Handled for you</text></svg>`;
+
 async function home() {
   const user = await me();
   renderNav(user?.role === "client" ? [["app.html#", "My tools"]] : [], user?.role === "client" ? user : null);
@@ -400,10 +457,12 @@ async function home() {
       <h1>Tell us the work you do by hand. <span class="grad">We'll build the tool.</span></h1>
       <p class="muted">You only subscribe once you've tried it and agree it works.</p>
       <button id="start">Start the conversation</button>
+      ${ART_DEFS}${HERO_ART}
     </section>
     <section id="chat" style="max-width:680px;margin:0 auto" hidden>
       <h2>What should we build for you?</h2><div id="chatbox"></div>
     </section>
+    <h2 class="mid" style="margin-top:56px">How it works</h2>
     <section class="steps">
       ${[["01", "Tell us the task", "Describe the manual work in your own words, in a short chat."],
          ["02", "We build the tool", "A tool made for how your team actually works."],
@@ -411,6 +470,21 @@ async function home() {
          ["04", "Subscribe when it works", "Monthly pricing starts only once you agree it works."]]
         .map(([n, t, d]) => `<div class="card"><span class="n">${n}</span><b>${t}</b><span class="small muted">${d}</span></div>`).join("")}
     </section>
+    <h2 class="mid" style="margin-top:56px">What we offer</h2>
+    <p class="mid muted" style="max-width:640px;margin:0 auto 18px">Custom tools that take repetitive work off your team's plate. A few examples of what we build:</p>
+    <section class="offer">
+      ${[["doc", "Paperwork and data entry", "Turn emails, PDFs and forms into clean rows in your spreadsheet or system, without retyping."],
+         ["chat", "Customer replies", "Draft answers to common customer questions in your company's voice, ready to check and send."],
+         ["bell", "Scheduling and reminders", "Confirmations, reminders and follow-ups that go out on time, every time."],
+         ["dollar", "Invoices and payment follow-ups", "Keep track of who owes what and send polite reminders."],
+         ["chart", "Reports and summaries", "Daily or weekly summaries pulled together for you from the places your data lives."],
+         ["wand", "Something else", "If your team does it by hand over and over, tell us about it. That's what we build."]]
+        .map(([i, t, d]) => `<div class="card"><span class="ico-tile">${icon(i, 26)}</span><b>${t}</b><span class="small muted">${d}</span></div>`).join("")}
+    </section>
+    <h2 class="mid" style="margin-top:56px">Built for businesses like yours</h2>
+    <p class="mid muted" style="max-width:640px;margin:0 auto 18px">We know the everyday tasks in these industries, so you don't have to explain from scratch.</p>
+    <div class="ind-grid">${INDUSTRIES.map(([n], i) => `<div class="ind">${icon(INDUSTRY_ICONS[i])}<span>${esc(n)}</span></div>`).join("")}</div>
+    <div class="mid" style="margin:40px 0 20px"><button id="start2">Tell us what you need</button></div>
     <div class="chat-widget"><div class="panel" id="widget" hidden></div><button id="toggle">Tell us what to build</button></div>`;
   const openChat = () => {
     const s = $("#chat");
@@ -418,6 +492,7 @@ async function home() {
     s.scrollIntoView({ behavior: "smooth" });
   };
   $("#start").onclick = openChat;
+  $("#start2").onclick = openChat;
   if (token || location.hash === "#chat") openChat();
   $("#toggle").onclick = () => {
     const w = $("#widget");
@@ -442,7 +517,7 @@ async function consolePage() {
     await sb.auth.signOut({ scope: "local" });
     return loginView("founder", "Wrong email or password.");
   }
-  renderNav([["#overview", "Overview"], ["#prospects", "Prospects"], ["#outreach", "Outreach"], ["#chats", "Requests"], ["#messages", `Messages<span class="badge" data-unread></span>`], ["#tools", "Tools"]], user);
+  renderNav([["#overview", "Home"], ["#chats", "Requests"], ["#prospects", "Customers"], ["#messages", `Messages<span class="badge" data-unread></span>`], ["#tools", "Tools"], ["#settings", "Settings"]], user);
   founderUser = user;
   window.onhashchange = route;
   listenForMessages("founder");
@@ -454,28 +529,42 @@ function route() {
   const [view, a, b, c] = (location.hash.slice(1) || "overview").split("/");
   msgListener = null;
   main.innerHTML = `<p class="muted">Loading…</p>`;
-  const views = { overview, prospects: () => prospects(a), prospect: () => prospectDetail(a), outreach, chats, chat: () => chatDetail(a), tools, tool: () => toolDetail(a, b === "test" ? c : null), messages: () => (a ? founderThread(a, founderUser) : inbox()) };
+  const views = { overview, prospects: () => prospects(a), prospect: () => prospectDetail(a), outreach, chats, chat: () => chatDetail(a), tools, tool: () => toolDetail(a, b === "test" ? c : null), messages: () => (a ? founderThread(a, founderUser) : inbox()), settings };
   (views[view] ?? overview)().catch((e) => (main.innerHTML = notice(e.message)));
 }
 
 async function overview() {
-  const { data } = await sb.from("prospects").select("status");
-  const { count } = await sb.from("chats").select("id", { count: "exact", head: true }).not("completed_at", "is", null);
-  const n = Object.fromEntries(STAGES.map((s) => [s, 0]));
-  (data ?? []).forEach((p) => n[p.status]++);
-  const { data: emails } = await sb.from("outreach_emails").select("status");
-  const e = { sent: 0, failed: 0, replied: 0, not_interested: 0 };
-  (emails ?? []).forEach((x) => (e[x.status] = (e[x.status] ?? 0) + 1));
-  main.innerHTML = `<h1>Pipeline</h1><div class="stats">
-    ${STAGES.map((s) => `<a class="card" href="#prospects/${s}"><span class="small muted">${s.replace("_", " ")}</span><b>${n[s]}</b></a>`).join("")}
-    <a class="card" href="#chats"><span class="small muted">requests sent</span><b>${count ?? 0}</b></a>
-    <a class="card" href="#messages"><span class="small muted">unread messages</span><b>${unreadCount}</b></a></div>
-    <h2>Outreach</h2><div class="stats">
-      <a class="card" href="#outreach"><span class="small muted">emails sent</span><b>${e.sent + e.replied + e.not_interested}</b></a>
-      <a class="card" href="#outreach"><span class="small muted">replies</span><b>${e.replied}</b></a>
-      <a class="card" href="#outreach"><span class="small muted">failed</span><b>${e.failed}</b></a>
+  const [{ data: reqs }, { data: quotes }, { count: people }] = await Promise.all([
+    sb.from("chats").select("*, prospects(company_name)").order("created_at", { ascending: false }).limit(200),
+    sb.from("quotes").select("id, number, title, status, chat_id, prospect_id, responded_at, prospects(company_name)").order("created_at", { ascending: false }).limit(200),
+    sb.from("users").select("id", { count: "exact", head: true }).eq("role", "client"),
+  ]);
+  const R = reqs ?? [], Q = quotes ?? [];
+  const co = (x) => esc(x.prospects?.company_name ?? "A customer");
+  const todo = [
+    ...Q.filter((q) => q.status === "accepted" && !R.find((c) => c.id === q.chat_id)?.ready_at).map((q) => [`✅ <b>${co(q)}</b> accepted quote #${esc(q.number)} (${esc(q.title)}). Set up their tool and start the trial.`, q.chat_id ? `#chat/${q.chat_id}` : `#prospect/${q.prospect_id}`]),
+    ...R.filter((c) => c.completed_at && !Q.some((q) => q.chat_id === c.id)).map((c) => [`📝 New request from <b>${co(c)}</b>. Check the price and send a quote.`, `#chat/${c.id}`]),
+    ...(unreadCount ? [[`💬 ${unreadCount} unread message${unreadCount === 1 ? "" : "s"}.`, "#messages"]] : []),
+    ...R.filter((c) => (c.transcript ?? []).some((t) => t.role === "error")).slice(0, 5).map((c) => [`⚠️ The assistant couldn't answer in <b>${co(c)}</b>'s chat. Take a look.`, `#chat/${c.id}`]),
+  ];
+  const waiting = Q.filter((q) => q.status === "sent");
+  main.innerHTML = `<h1>Needs you today</h1>
+    ${todo.length ? `<div class="todo">${todo.map(([t, h]) => `<a class="card" href="${h}"><span>${t}</span><span class="muted">→</span></a>`).join("")}</div>`
+      : `<div class="card"><b>You're all caught up.</b> <span class="muted small">New requests, accepted quotes and messages will show up here.</span></div>`}
+    ${waiting.length ? `<p class="small muted">Waiting on customers: ${waiting.map((q) => `<a href="#chat/${q.chat_id}">${co(q)} (quote #${esc(q.number)})</a>`).join(", ")}</p>` : ""}
+    <h2>At a glance</h2><div class="stats">
+      <a class="card" href="#prospects"><span class="small muted">customers signed up</span><b>${people ?? 0}</b></a>
+      <a class="card" href="#chats"><span class="small muted">requests sent</span><b>${R.filter((c) => c.completed_at).length}</b></a>
+      <a class="card" href="#chats"><span class="small muted">quotes sent</span><b>${Q.length}</b></a>
+      <a class="card" href="#chats"><span class="small muted">quotes accepted</span><b>${Q.filter((q) => q.status === "accepted").length}</b></a>
     </div>
-    <h2>Setup check</h2><div class="card" id="health"><span class="muted small">Checking your server…</span></div>`;
+    <p class="small muted" style="margin-top:18px">Server status, keys and the Gemini test are under <a href="#settings">Settings</a>.</p>`;
+}
+
+async function settings() {
+  main.innerHTML = `<h1>Settings</h1>
+    <h2>Setup check</h2><div class="card" id="health"><span class="muted small">Checking your server…</span></div>
+    <h2>Outreach (on hold)</h2><div class="card small">Built-in cold email is paused while you use Apollo. The old <a href="#outreach">outreach log</a> is still here if you need it.</div>`;
   try {
     const h = await api("health");
     if (!h.version) {
@@ -494,6 +583,10 @@ async function overview() {
       catch (x) { $("#ai-out").innerHTML = `<span class="err">${esc(x.message)}</span>`; }
     });
   } catch (err) {
+    if (/sign in/i.test(err.message)) {
+      $("#health").innerHTML = `<span class="err">Your sign-in has expired.</span> <p class="small" style="margin:8px 0 0">The server is running. Press <b>Sign out</b> at the top, then sign in again.</p>`;
+      return;
+    }
     $("#health").innerHTML = `<span class="err">Can't reach the "api" Edge Function.</span>
       <p class="small" style="margin:8px 0 0">In Supabase → Edge Functions: check a function named exactly <code>api</code> is deployed, and that "Verify JWT" is off. Error: ${esc(err.message)}</p>`;
   }
@@ -791,10 +884,37 @@ function wirePricing(chatId) {
   };
 }
 
+const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString(); };
+const hrs = (min) => { const h = min / 60; return h < 1 ? `${Math.round(min)} min` : `${h < 10 ? h.toFixed(1).replace(/\.0$/, "") : Math.round(h)} hour${h === 1 ? "" : "s"}`; };
+
+// Customer's view of where each request stands.
+const STEPS = ["Received", "Quoted", "Building", "Ready"];
+function trackerHTML(reqs, quotes) {
+  if (!reqs.length) return "";
+  return `<h2>Your requests</h2>${reqs.map((r, i) => {
+    const qs = quotes.filter((q) => q.chat_id === r.id);
+    const declined = qs.length && qs.every((q) => q.status === "declined");
+    const at = r.ready_at ? 3 : qs.some((q) => q.status === "accepted") ? 2 : qs.some((q) => q.status === "sent") ? 1 : 0;
+    const title = qs[0]?.title ?? `Request ${reqs.length - i}`;
+    const note = declined ? "You declined the quote. Message us if you'd like changes."
+      : ["We have your request and are working out the best tool and price.", "Your quote is ready. Check it above.", "You accepted. We're building and setting up your tool.", "Your tool is ready. Open it below."][at];
+    return `<div class="card track"><div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:baseline"><b>${esc(title)}</b><span class="small muted">sent ${fmt(r.completed_at)}</span></div>
+      <ol>${STEPS.map((s, n) => `<li class="${n < at ? "done" : n === at && !declined ? "now" : ""}"><span>${n < at ? "✓" : n + 1}</span>${s}</li>`).join("")}</ol>
+      <p class="small muted" style="margin:0">${note}</p></div>`;
+  }).join("")}`;
+}
+
+// Turns raw Gemini errors into one plain sentence.
+function niceErr(msg = "") {
+  if (/503|429|high demand|UNAVAILABLE|overloaded|busy|RESOURCE_EXHAUSTED|free limit/i.test(msg)) return "Gemini was busy (that's on Google's side, not your setup). Tap Regenerate in a few minutes.";
+  const m = msg.match(/"message":\s*"([^"]+)"/);
+  return m ? m[1] : msg.replace(/^Gemini didn't answer:\s*/, "");
+}
+
 // ---------- AI recommendation (made by Gemini when the customer presses Send) ----------
 function recPanel(r) {
   if (!r) return `<p class="small muted" style="margin:0">No recommendation yet. It is made automatically when the customer presses Send request, or press the button.</p>`;
-  if (r.error) return `<p class="err" style="margin:0">${esc(r.error)}</p>`;
+  if (r.error) return `<p class="err" style="margin:0">${esc(niceErr(r.error))}</p>`;
   const usd = (n) => `$${Math.round(Number(n) || 0).toLocaleString()}`;
   const li = (a) => (a ?? []).map((x) => `<li>${esc(x)}</li>`).join("");
   return `<h3 style="margin:0 0 6px">${esc(r.tool_name)}</h3><p style="margin:0 0 14px">${esc(r.what_it_does)}</p>
@@ -831,12 +951,38 @@ function wireRec(chatId) {
       $("#rec-when").textContent = "Made just now";
       btn.textContent = "Regenerate";
     } catch (e) {
-      $("#rec").innerHTML = `<p class="err" style="margin:0">${esc(e.message)}</p>`;
+      $("#rec").innerHTML = `<p class="err" style="margin:0">${esc(niceErr(e.message))}</p>`;
       btn.textContent = label;
     }
     btn.disabled = false;
   };
 }
+
+(() => {
+  const st = document.createElement("style");
+  st.textContent = `.track ol{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;list-style:none;padding:0;margin:14px 0 10px;counter-reset:none}
+  .track li{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:13px;font-weight:700;color:#8b90a8;position:relative}
+  .track li span{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#eef0f6;color:#8b90a8;font-size:13px;z-index:1}
+  .track li:not(:first-child)::before{content:"";position:absolute;top:15px;right:50%;width:100%;height:3px;background:#eef0f6}
+  .track li.done,.track li.now{color:var(--ink,#151937)}
+  .track li.done span{background:var(--grad);color:#fff}.track li.done::before,.track li.now::before{background:linear-gradient(90deg,#2eedee,#8d3ce4)!important}
+  .track li.now span{background:#151937;color:#fff;box-shadow:0 0 0 4px rgba(53,168,247,.25)}
+  .saved{display:flex;align-items:center;gap:16px}.saved b{font-size:34px;line-height:1}
+  .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
+  .tabs button{background:#fff;color:var(--ink,#151937);border:1px solid var(--line);box-shadow:var(--shadow-sm)}
+  .tabs button.on{background:var(--grad);color:#fff;border-color:transparent}
+  .todo a.card{display:flex;justify-content:space-between;align-items:center;gap:12px;color:inherit;margin-bottom:10px}
+  .mid{text-align:center}
+  .offer{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+  .offer .card{display:grid;gap:8px;margin:0}
+  .hero-art{display:block;width:100%;max-width:640px;height:auto;margin:44px auto 0}
+  .ico-tile{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;background:#151937}
+  .ind-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));max-width:1000px;margin:0 auto}
+  .ind{display:flex;align-items:center;gap:12px;padding:12px 14px;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-sm);font-size:14px;font-weight:600}
+  .ind .ico{flex:none;padding:7px;width:38px;height:38px;border-radius:11px;background:#151937}
+  details.card summary{cursor:pointer}`;
+  document.head.append(st);
+})();
 
 // ---------- quotes (invoice-style offer the customer can accept) ----------
 (() => {
@@ -923,23 +1069,64 @@ async function chatDetail(id) {
   if (!c) return (main.innerHTML = notice("Chat not found."));
   const { data: quotes } = await sb.from("quotes").select("*").eq("chat_id", id).order("created_at");
   const p = c.prospects ?? {};
+  const hasErr = (c.transcript ?? []).some((t) => t.role === "error");
+  const nFiles = (c.files ?? []).length;
   main.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center"><p class="small" style="margin:0"><a href="#chats">← Requests</a></p><button class="ghost small" id="del-chat">Delete this request</button></div>
-    <h1>${esc(p.company_name ?? "Chat")}</h1>
-    ${(c.transcript ?? []).some((t) => t.role === "error") ? `<div class="notice" style="border-left-color:#dc2626"><b>Gemini didn't answer in this chat.</b> The reason is shown in red in the transcript below. Check <a href="#overview">Setup check</a> on your Overview.</div>` : ""}
-    <p class="muted small">${esc(p.contact_email)} ${p.website ? `· <a href="${esc(p.website)}" target="_blank" rel="noopener">${esc(p.website)}</a>` : ""}</p>
-    <h2>Build brief</h2><div class="card" style="white-space:pre-wrap">${esc(c.summary || "Not sent yet — the customer hasn't pressed Send request.")}</div>
-    <p class="small">Next: add the tool to the Edge Function, publish it on <a href="#tools">Tools</a>, then start a trial for this company.</p>
-    <h2>AI recommendation <span class="small muted" style="font-weight:600">only you see this</span></h2>
-    <div class="card"><div id="rec">${recPanel(c.recommendation)}</div>
-      <div class="right" style="margin-top:14px;gap:10px;align-items:center"><span class="small muted" id="rec-when">${c.recommendation?.made_at ? `Made ${fmt(c.recommendation.made_at)}` : ""}</span>
-        <label class="small muted" style="display:flex;align-items:center;gap:6px">Your rate $<input id="rec-rate" type="number" min="1" value="${esc(c.recommendation?.hourly_rate ?? 75)}" style="width:80px">/h</label>
-        <button id="rec-go">${c.recommendation ? "Regenerate" : "Get recommendation"}</button></div></div>
-    <h2>Price calculator <span class="small muted" style="font-weight:600">manual backup</span></h2>${pricingPanel(c)}
-    <h2>Quote for the customer</h2>${c.prospect_id ? quotePanel(c, quotes ?? []) : `<p class="muted small">This request isn't linked to a company.</p>`}
-    <h2>Files (${(c.files ?? []).length})</h2><div id="files" class="card">${(c.files ?? []).length ? "Loading…" : `<span class="muted small">No files attached.</span>`}</div>
-    <h2>Transcript</h2>${(c.transcript ?? []).map((t) => t.role === "error"
-      ? `<div class="bubble" style="background:#fee4e4;color:#b91c1c;border:1px solid #fca5a5">⚠ ${esc(t.content)}</div>`
-      : `<div class="bubble ${t.role}">${esc(t.content)}</div>`).join("")}`;
+    <h1 style="margin-bottom:4px">${esc(p.company_name ?? "Request")}</h1>
+    <p class="muted small" style="margin-top:0">${esc(p.contact_email)} ${p.website ? `· <a href="${esc(p.website)}" target="_blank" rel="noopener">${esc(p.website)}</a>` : ""} · ${c.completed_at ? "sent " + fmt(c.completed_at) : "still chatting"}</p>
+    <div class="tabs">
+      <button type="button" data-tab="need">1. What they need</button>
+      <button type="button" data-tab="price">2. Price</button>
+      <button type="button" data-tab="quote">3. Send quote${(quotes ?? []).length ? " ✓" : ""}</button>
+    </div>
+    <section data-pane="need">
+      ${hasErr ? `<div class="notice" style="border-left-color:#dc2626">The assistant couldn't answer at one point in this chat: ${esc(niceErr((c.transcript.find((t) => t.role === "error") || {}).content))}</div>` : ""}
+      <div class="card" style="white-space:pre-wrap">${esc(c.summary || "Not sent yet. The customer is still chatting and hasn't pressed Send request.")}</div>
+      <details class="card"><summary><b>Full conversation</b> <span class="small muted">(${(c.transcript ?? []).filter((t) => t.role !== "error").length} messages)</span></summary>
+        <div style="margin-top:10px">${(c.transcript ?? []).map((t) => t.role === "error"
+          ? `<div class="bubble" style="background:#fee4e4;color:#b91c1c;border:1px solid #fca5a5">⚠ ${esc(niceErr(t.content))}</div>`
+          : `<div class="bubble ${t.role}">${esc(t.content)}</div>`).join("")}</div></details>
+      <details class="card"${nFiles ? " open" : ""}><summary><b>Files</b> <span class="small muted">(${nFiles})</span></summary>
+        <div id="files" style="margin-top:10px">${nFiles ? "Loading…" : `<span class="muted small">No files attached.</span>`}</div></details>
+      <div class="right"><button type="button" data-next="price">Next: price →</button></div>
+    </section>
+    <section data-pane="price" hidden>
+      <div class="card"><p class="small muted" style="margin-top:0">Gemini's suggestion. Only you see this.</p><div id="rec">${recPanel(c.recommendation)}</div>
+        <div class="right" style="margin-top:14px;gap:10px;align-items:center"><span class="small muted" id="rec-when">${c.recommendation?.made_at ? `Made ${fmt(c.recommendation.made_at)}` : ""}</span>
+          <label class="small muted" style="display:flex;align-items:center;gap:6px">Your rate $<input id="rec-rate" type="number" min="1" value="${esc(c.recommendation?.hourly_rate ?? 75)}" style="width:80px">/h</label>
+          <button id="rec-go">${c.recommendation ? "Regenerate" : "Get recommendation"}</button></div></div>
+      <details class="card"><summary><b>Work it out by hand</b> <span class="small muted">(price calculator)</span></summary><div style="margin-top:10px">${pricingPanel(c)}</div></details>
+      <div class="right"><button type="button" data-next="quote">Next: send quote →</button></div>
+    </section>
+    <section data-pane="quote" hidden>
+      ${c.prospect_id ? quotePanel(c, quotes ?? []) : `<p class="muted small">This request isn't linked to a company.</p>`}
+      ${c.ready_at ? `<div class="card"><b>✓ Marked ready</b> <span class="small muted">${fmt(c.ready_at)}. The customer's tracker shows "Ready".</span></div>`
+        : (quotes ?? []).some((q) => q.status === "accepted") ? `<div class="card"><b>Accepted. Now set it up.</b>
+          <p class="small muted">Add the tool on <a href="#tools">Tools</a> and start their trial. Then press the button: their tracker moves to "Ready" and they get a message.</p>
+          <div class="right"><span class="err small" id="ready-err"></span><button id="mark-ready">Mark ready and tell the customer</button></div></div>`
+        : `<p class="small muted">After they accept, you'll set up the tool here and mark it ready.</p>`}
+    </section>`;
+  const show = (t) => {
+    document.querySelectorAll("[data-pane]").forEach((x) => (x.hidden = x.dataset.pane !== t));
+    document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("on", x.dataset.tab === t));
+  };
+  document.querySelectorAll("[data-tab]").forEach((x) => (x.onclick = () => show(x.dataset.tab)));
+  document.querySelectorAll("[data-next]").forEach((x) => (x.onclick = () => { show(x.dataset.next); scrollTo({ top: 0, behavior: "smooth" }); }));
+  show((quotes ?? []).length ? "quote" : "need");
+  if ((quotes ?? []).some((q) => q.status === "accepted") && $("#quote")) {
+    const d = document.createElement("details"); d.className = "card";
+    d.innerHTML = `<summary><b>Send another quote</b> <span class="small muted">(only if something changed)</span></summary>`;
+    const f = $("#quote"); f.replaceWith(d); f.classList.remove("card"); f.style.marginTop = "12px"; d.append(f);
+  }
+  const mr = $("#mark-ready");
+  if (mr) mr.onclick = () => busy(mr, "Saving…", async () => {
+    const { error } = await sb.from("chats").update({ ready_at: new Date().toISOString() }).eq("id", id);
+    if (error) throw new Error(/ready_at/.test(error.message) ? "Run update-7.sql in Supabase first." : error.message);
+    const q = (quotes ?? []).find((x) => x.status === "accepted");
+    await sb.from("messages").insert({ prospect_id: c.prospect_id, sender: "founder", sender_id: founderUser?.id,
+      body: `🎉 Your tool "${q?.title ?? "your tool"}" is ready. Open My tools to start using it.` });
+    await chatDetail(id);
+  }, $("#ready-err"));
   $("#del-chat").onclick = (e) => {
     if (!confirm("Delete this request, its transcript and any attached files? This can't be undone.")) return;
     busy(e.target, "Deleting…", async () => { await api("delete_chat", { chatId: id }); location.hash = "#chats"; });
@@ -955,7 +1142,7 @@ async function chatDetail(id) {
         ${f.type?.startsWith("image/") ? `<img src="${esc(url)}" alt="" style="width:100%;height:140px;object-fit:cover;border-radius:10px">` : `<span style="font-size:28px">📄</span>`}
         <span class="small" style="word-break:break-all">${esc(f.name)}</span><span class="small muted">${Math.ceil((f.size || 0) / 1024)} KB</span></a>`;
     }));
-    $("#files").outerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px">${items.join("")}</div>`;
+    $("#files").outerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px;margin-top:10px">${items.join("")}</div>`;
   }
 }
 
@@ -989,6 +1176,8 @@ async function toolDetail(id, testProspect) {
   if (!tool) return (main.innerHTML = notice("Tool not found."));
   const spec = (await specs()).find((s) => s.slug === tool.slug);
   const { data: access } = await sb.from("tool_access").select("*, prospects(company_name, contact_email)").eq("tool_id", id);
+  const { data: runs } = await sb.from("tool_runs").select("tool_access_id").gte("created_at", monthStart()).in("tool_access_id", (access ?? []).map((a) => a.id));
+  const usesOf = (a) => (runs ?? []).filter((r) => r.tool_access_id === a.id).length;
   const has = new Set((access ?? []).map((a) => a.prospect_id));
   const { data: cands } = await sb.from("prospects").select("id, company_name, status").in("status", ["chat_started", "replied", "trial", "subscribed"]).order("company_name");
   main.innerHTML = `<h1>${esc(tool.name)}</h1>
@@ -1000,11 +1189,13 @@ async function toolDetail(id, testProspect) {
       <div class="err small" style="flex-basis:100%"></div>
     </form>
     <h2>Clients</h2>
-    <table><thead><tr><th>Company</th><th>Status</th><th>Trial ends</th><th>Client settings</th><th></th></tr></thead><tbody>
+    <table><thead><tr><th>Company</th><th>Status</th><th>Trial ends</th><th>Time saved</th><th>Client settings</th><th></th></tr></thead><tbody>
     ${(access ?? []).map((a) => `<tr>
       <td>${esc(a.prospects.company_name)}<div class="small muted">${esc(a.prospects.contact_email)}</div></td>
       <td>${pill(a.status)}</td>
       <td class="small">${a.status === "trial" ? `${daysLeft(a.trial_ends_at)} days left` : new Date(a.trial_ends_at).toLocaleDateString()}</td>
+      <td class="small"><b>${usesOf(a)}</b> uses this month${a.minutes_per_run ? ` · about ${hrs(usesOf(a) * a.minutes_per_run)} saved` : ""}
+        <form class="mins" data-id="${a.id}" style="display:flex;gap:6px;align-items:center;margin-top:6px"><input name="m" type="number" min="0" max="1440" value="${esc(a.minutes_per_run ?? "")}" placeholder="min" style="width:70px"><span class="muted">min per use</span><button class="ghost small">Save</button></form></td>
       <td>${spec?.configFields?.length ? `<form class="cfg" data-id="${a.id}" style="display:grid;gap:6px">
           ${spec.configFields.map((f) => f.type === "textarea"
             ? `<textarea name="${f.name}" placeholder="${esc(f.label)}" style="min-height:60px">${esc(a.config?.[f.name])}</textarea>`
@@ -1022,6 +1213,12 @@ async function toolDetail(id, testProspect) {
     e.preventDefault();
     const { error } = await sb.from("tool_access").update({ config: Object.fromEntries(new FormData(form)) }).eq("id", form.dataset.id);
     if (error) alert(error.message); else $("button", form).textContent = "Saved";
+  }));
+  document.querySelectorAll("form.mins").forEach((form) => (form.onsubmit = async (e) => {
+    e.preventDefault();
+    const v = form.m.value === "" ? null : Number(form.m.value);
+    const { error } = await sb.from("tool_access").update({ minutes_per_run: v }).eq("id", form.dataset.id);
+    if (error) alert(/minutes_per_run/.test(error.message) ? "Run update-7.sql in Supabase first." : error.message); else $("button", form).textContent = "Saved";
   }));
   if (testProspect && spec) ToolRunner($("#runner"), spec, testProspect);
 }
@@ -1107,20 +1304,28 @@ async function clientRoute(user) {
 
   const qs = new URLSearchParams(location.search);
   const { count: unread } = await sb.from("messages").select("id", { count: "exact", head: true }).eq("sender", "founder").is("read_at", null);
-  const [{ data: quotes }, { data: co }] = await Promise.all([
+  const [{ data: quotes }, { data: co }, { data: reqs }, { data: runs }] = await Promise.all([
     sb.from("quotes").select("*").order("created_at", { ascending: false }),
     sb.from("prospects").select("company_name").eq("id", user.prospect_id).maybeSingle(),
+    sb.rpc("my_requests"),
+    sb.from("tool_runs").select("tool_access_id").gte("created_at", monthStart()),
   ]);
+  const uses = (a) => (runs ?? []).filter((r) => r.tool_access_id === a.id).length;
+  const savedMin = (rows ?? []).reduce((t, a) => t + uses(a) * (a.minutes_per_run || 0), 0);
+  const monthName = new Date().toLocaleString(undefined, { month: "long" });
   const company = co?.company_name ?? "";
   const open = (quotes ?? []).filter((q) => q.status === "sent"), done = (quotes ?? []).filter((q) => q.status !== "sent");
   main.innerHTML = `${open.length ? `<h1>New quote${open.length > 1 ? "s" : ""} for you</h1>
     ${open.map((q) => `${invoiceHTML(q, company)}<div class="right" style="margin:-4px 0 24px"><button class="ghost" data-print="${q.id}">Print / save PDF</button><button class="ghost" data-answer="no" data-id="${q.id}">Decline</button><button data-answer="yes" data-id="${q.id}">Accept &amp; subscribe</button></div>`).join("")}<div class="err small" id="qerr"></div>` : ""}
+    ${trackerHTML(reqs ?? [], quotes ?? [])}
     <h1>Your tools</h1>
+    ${savedMin ? `<div class="card saved">${ART_DEFS}<span class="ico-tile">${icon("chart", 26)}</span><div><b>About ${hrs(savedMin)}</b><div class="small muted">saved in ${monthName} so far. This is an estimate: each use is counted, times the minutes one use saves you.</div></div></div>` : ""}
     ${unread ? `<a href="#messages" class="notice" style="display:block">You have ${unread} new message${unread === 1 ? "" : "s"} from Ä2mate. Open messages →</a>` : ""}
     ${qs.get("subscribed") ? notice("Thanks — your subscription is active.") : ""}<div class="err small" id="err"></div>
     ${(rows ?? []).map((a) => `<div class="card"><div class="row" style="align-items:center">
       <div style="flex:3"><b>${esc(a.tools.name)}</b> ${pill(a.status)}
-        <div class="small muted">${esc(a.tools.description)}${a.status === "trial" ? ` · Free trial: ${daysLeft(a.trial_ends_at)} days left` : ""}${a.status === "expired" ? " · Trial ended. Subscribe to keep using it." : ""}</div></div>
+        <div class="small muted">${esc(a.tools.description)}${a.status === "trial" ? ` · Free trial: ${daysLeft(a.trial_ends_at)} days left` : ""}${a.status === "expired" ? " · Trial ended. Subscribe to keep using it." : ""}</div>
+        ${uses(a) ? `<div class="small" style="margin-top:4px">Used ${uses(a)} time${uses(a) === 1 ? "" : "s"} in ${monthName}${a.minutes_per_run ? ` · about ${hrs(uses(a) * a.minutes_per_run)} saved (estimate)` : ""}</div>` : ""}</div>
       <div class="right" style="flex:0 0 auto">
         ${active(a) ? `<a href="#tool/${esc(a.tools.slug)}"><button>Open</button></a>` : ""}
         ${a.status !== "subscribed" ? `<button class="ghost" data-pay="checkout" data-slug="${esc(a.tools.slug)}">It works — subscribe</button>`
@@ -1244,15 +1449,18 @@ async function newPasswordView() {
 }
 
 // The founder signed in on a customer page: move the sign-in over to the dashboard and open it.
+// The same sign-in is handed over (not signed out: a sign-out would end it on the server too),
+// and this page's stored copy is simply removed.
 async function toDashboard() {
   quietSignOut = true;
   main.innerHTML = `<p class="muted">Signing in…</p>`;
+  sb.auth.stopAutoRefresh(); // this page must never refresh the token the dashboard now owns
   const { data } = await sb.auth.getSession();
   if (data.session) {
-    const dash = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storageKey: "a2mate-founder" } });
+    const dash = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { storageKey: "a2mate-founder", autoRefreshToken: false } });
     await dash.auth.setSession({ access_token: data.session.access_token, refresh_token: data.session.refresh_token });
   }
-  await sb.auth.signOut({ scope: "local" });
+  Object.keys(localStorage).filter((k) => k.startsWith("a2mate-customer")).forEach((k) => localStorage.removeItem(k));
   location.replace("console.html");
 }
 
