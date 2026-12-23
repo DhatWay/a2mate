@@ -2,10 +2,6 @@
 // 1) Put your Supabase project URL and anon (public) key below.
 const SUPABASE_URL = "https://reukdoxtagehqyjoosur.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_pRnokhU182kIuuYvoWR9Dg_Pu--NbfL";
-// Ä2mate — app.js (all pages). Plain JavaScript, no build step.
-// 1) Put your Supabase project URL and anon (public) key below.
-const SUPABASE_URL = "https://YOUR-PROJECT.supabase.co";
-const SUPABASE_ANON_KEY = "YOUR-SUPABASE-ANON-KEY";
 
 const page = document.body.dataset.page;
 // The founder dashboard and the customer pages keep separate sign-ins, so you can be
