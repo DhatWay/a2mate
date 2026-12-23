@@ -841,12 +841,49 @@ function priceCalc(i) {
   return { value: Math.round(value), floor: Math.round(floor), low, mid, high, keeps: Math.round(value - mid), payback: n("buildHours") * n("yourRate") / Math.max(1, mid - n("runCost") - maintHours * n("yourRate")) };
 }
 
-function pricingPanel(chat) {
-  const v = { ...PRICE_DEFAULTS, ...(chat.pricing?.inputs ?? {}) };
+// The "Help me explain" answers the customer ticked are saved as text in their first message.
+function formAnswers(c) {
+  const t = (c.transcript ?? []).find((x) => x.role === "user" && /From the request form:/.test(x.content || ""));
+  const a = {};
+  if (t) for (const line of t.content.split("\n")) { const m = line.match(/^•\s*([^:]+):\s*(.+)$/); if (m) a[m[1].trim()] = m[2].trim(); }
+  return { industry: a["Industry"], tasks: (a["Tasks they want help with"] || "").split(", ").filter((x) => x && x !== "Something else"),
+    often: a["How often does this happen"], hours: a["Time your team spends on it each week"], people: a["How many people do this work"],
+    channels: a["Information comes in by"], software: a["Software they use"], done: a["Done looks like"] };
+}
+const WEEKLY_HOURS = { "Under 2 hours": 1, "2–5 hours": 3.5, "5–10 hours": 7.5, "10–20 hours": 15, "20+ hours": 25 };
+const PEOPLE_N = { "1": 1, "2–3": 3, "4–10": 7, "More than 10": 12 };
+const RUN_COST = { "A few times a week": 5, "Daily": 5, "Dozens a day": 10, "Hundreds a day": 20 };
+// Customer's answers → calculator numbers. Assumes the tool takes over about 3/4 of the time they spend today.
+function answersToInputs(ans) {
+  const out = {}, users = PEOPLE_N[ans.people], weekly = WEEKLY_HOURS[ans.hours];
+  if (users) out.users = users;
+  if (weekly) out.savedHours = Math.max(1, Math.round((weekly * 4.33 * 0.75) / (users || 1)));
+  if (RUN_COST[ans.often]) out.runCost = RUN_COST[ans.often];
+  return out;
+}
+const goodRec = (r) => (r && !r.error && r.tool_name ? r : null);
+// A plain starting name and description, used until Gemini answers.
+function starterQuote(c, ans) {
+  const co = c.prospects?.company_name || "your team";
+  const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+  if (!ans.tasks.length) {
+    const brief = (c.summary || "").replace(/^\s*(Problem|Request|Summary):\s*/i, "").trim();
+    return { title: "Custom automation tool", description: brief ? cap(brief).slice(0, 400) : `A custom tool for ${co} that takes over work your team does by hand today.` };
+  }
+  let d = `A custom tool for ${co} that takes over ${ans.tasks.map((t) => t.charAt(0).toLowerCase() + t.slice(1)).join(" and ")}`;
+  if (ans.channels) d += `, handling what comes in by ${ans.channels.toLowerCase()}`;
+  if (ans.software) d += `, and putting it into ${ans.software.toLowerCase()}`;
+  d += ".";
+  if (ans.done) d += ` Goal: ${cap(ans.done.replace(/\.$/, ""))}.`;
+  return { title: cap(ans.tasks[0].replace(/ by hand$/i, "")).slice(0, 70), description: d };
+}
+
+function pricingPanel(chat, seed = {}) {
+  const v = { ...PRICE_DEFAULTS, ...seed, ...(chat.pricing?.inputs ?? {}) };
   const num = (k, label, step = 1) => `<label style="display:grid;gap:4px"><span class="small muted">${label}</span><input type="number" min="0" step="${step}" name="${k}" value="${esc(v[k])}"></label>`;
   const sel = (k, label, opts) => `<label style="display:grid;gap:4px"><span class="small muted">${label}</span><select name="${k}">${opts.map(([val, t]) => `<option value="${val}" ${String(v[k]) === val ? "selected" : ""}>${t}</option>`).join("")}</select></label>`;
   return `<form id="pricing" class="card">
-    <p class="small muted" style="margin-top:0">Fill in what you know after diagnosing the request. The price updates as you type.</p>
+    <p class="small muted" style="margin-top:0" id="price-from"></p>
     <div style="display:grid;gap:12px;align-items:end;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
       ${num("buildHours", "Your hours to build it")}${num("yourRate", "Your hourly rate ($)")}
       ${num("savedHours", "Hours saved per person, per month")}${num("theirRate", "Their hourly cost of that work ($)")}
@@ -859,7 +896,7 @@ function pricingPanel(chat) {
   </form>`;
 }
 
-function wirePricing(chatId) {
+function wirePricing(chatId, onPrice = () => {}) {
   const form = $("#pricing"), out = $("#price-out");
   const update = () => {
     const r = priceCalc(Object.fromEntries(new FormData(form)));
@@ -873,7 +910,8 @@ function wirePricing(chatId) {
       ${r.value < r.floor ? `<br><span class="err">This tool saves them less than it costs you to run. Consider a simpler version, or making it reusable for other clients.</span>` : ""}</p>`;
     return r;
   };
-  form.oninput = update;
+  form.oninput = (e) => { e.target.dataset.typed = 1; onPrice(update(), "the calculator"); };
+  form.fill = (vals) => { for (const [k, v] of Object.entries(vals)) { const el = form.elements[k]; if (el && !el.dataset.typed && v != null && v !== "") el.value = v; } return update(); };
   update();
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -914,7 +952,7 @@ function niceErr(msg = "") {
 // ---------- AI recommendation (made by Gemini when the customer presses Send) ----------
 function recPanel(r) {
   if (!r) return `<p class="small muted" style="margin:0">No recommendation yet. It is made automatically when the customer presses Send request, or press the button.</p>`;
-  if (r.error) return `<p class="err" style="margin:0">${esc(niceErr(r.error))}</p>`;
+  if (r.error) return `<p class="err" style="margin:0 0 6px">${esc(niceErr(r.error))}</p><p class="small muted" style="margin:0">${r.made_at ? `That was at ${fmt(r.made_at)}. ` : ""}You don't have to wait: the calculator below already has a price from the customer's answers, and step 3 is filled in from it.</p>`;
   const usd = (n) => `$${Math.round(Number(n) || 0).toLocaleString()}`;
   const li = (a) => (a ?? []).map((x) => `<li>${esc(x)}</li>`).join("");
   return `<h3 style="margin:0 0 6px">${esc(r.tool_name)}</h3><p style="margin:0 0 14px">${esc(r.what_it_does)}</p>
@@ -934,7 +972,7 @@ function recPanel(r) {
       <pre data-prompt style="white-space:pre-wrap;max-height:320px;overflow:auto;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px;font-size:13px;margin:0">${esc(r.build_prompt)}</pre>` : ""}`;
 }
 
-function wireRec(chatId) {
+function wireRec(chatId, onRec = () => {}, prev = null) {
   const btn = $("#rec-go"), rate = $("#rec-rate");
   $("#rec").onclick = async (e) => {
     if (!e.target.matches("[data-copy]")) return;
@@ -946,12 +984,22 @@ function wireRec(chatId) {
     localStorage.setItem("a2mate-rate", rate.value);
     const label = btn.textContent;
     btn.disabled = true; btn.textContent = "Asking Gemini…";
-    try {
-      $("#rec").innerHTML = recPanel(await api("recommend", { chatId, rate: Number(rate.value) || undefined }));
+    let r;
+    try { r = await api("recommend", { chatId, rate: Number(rate.value) || undefined }); } catch (e) { r = { error: e.message }; }
+    if (goodRec(r)) {
+      prev = r;
+      $("#rec").innerHTML = recPanel(r);
       $("#rec-when").textContent = "Made just now";
       btn.textContent = "Regenerate";
-    } catch (e) {
-      $("#rec").innerHTML = `<p class="err" style="margin:0">${esc(niceErr(e.message))}</p>`;
+      onRec(r);
+    } else if (prev) {
+      // Gemini failed this time: keep the earlier suggestion (and put it back in the database).
+      await sb.from("chats").update({ recommendation: prev }).eq("id", chatId);
+      $("#rec").innerHTML = `<p class="err small" style="margin:0 0 12px">${esc(niceErr(r.error))} Showing the earlier suggestion.</p>` + recPanel(prev);
+      btn.textContent = label;
+    } else {
+      $("#rec").innerHTML = recPanel({ ...r, made_at: new Date().toISOString() });
+      $("#rec-when").textContent = "";
       btn.textContent = label;
     }
     btn.disabled = false;
@@ -968,6 +1016,8 @@ function wireRec(chatId) {
   .track li.done span{background:var(--grad);color:#fff}.track li.done::before,.track li.now::before{background:linear-gradient(90deg,#2eedee,#8d3ce4)!important}
   .track li.now span{background:#151937;color:#fff;box-shadow:0 0 0 4px rgba(53,168,247,.25)}
   .saved{display:flex;align-items:center;gap:16px}.saved b{font-size:34px;line-height:1}
+  .answers dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0;font-size:14px}.answers dt{color:#6b7190;font-weight:600}.answers dd{margin:0}
+  .pick{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
   .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
   .tabs button{background:#fff;color:var(--ink,#151937);border:1px solid var(--line);box-shadow:var(--shadow-sm)}
   .tabs button.on{background:var(--grad);color:#fff;border-color:transparent}
@@ -1027,15 +1077,15 @@ function printQuote(q, company) {
 }
 
 // Founder: the "Send quote" form on a request, filled in from Gemini's recommendation or the calculator.
-function quotePanel(c, quotes) {
-  const r = c.recommendation && !c.recommendation.error ? c.recommendation : {};
-  const monthly = r.monthly_price ?? c.pricing?.suggested ?? "";
+function quotePanel(c, quotes, start = {}) {
+  const r = { tool_name: start.title, what_it_does: start.description, setup_price: start.setup_price, ...(goodRec(c.recommendation) ?? {}) };
+  const monthly = c.pricing?.suggested ?? r.monthly_price ?? start.monthly_price ?? "";
   const field = (n, label, v, type = "text") => `<label style="display:grid;gap:4px"><span class="small muted">${label}</span><input name="${n}" type="${type}" ${type === "number" ? 'min="0" step="1"' : ""} value="${esc(v)}" ${n === "title" || n === "monthly_price" ? "required" : ""}></label>`;
   return `${quotes.map((q) => `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
       <div><b>Quote #${esc(q.number)}</b> · ${esc(q.title)} · ${money(q.setup_price)} setup + ${money(q.monthly_price)}/mo</div>
       <div>${quotePill(q.status)} <span class="small muted">${fmt(q.responded_at || q.created_at)}</span></div></div>`).join("")}
     <form id="quote" class="card" style="display:grid;gap:12px">
-      <p class="small muted" style="margin:0">Check the numbers, then send. The customer sees it in their account with an alert, and can accept (subscribe) or decline.</p>
+      <p class="small muted" style="margin:0">Check it, change anything, then send. The customer sees it in their account with an alert, and can accept or decline. <span id="q-src"></span></p>
       <div style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
         ${field("title", "Tool name", r.tool_name ?? "")}${field("setup_price", "One-time setup ($)", r.setup_price ?? 0, "number")}
         ${field("monthly_price", "Monthly price ($)", monthly, "number")}${field("trial_days", "Free trial (days)", 14, "number")}
@@ -1071,6 +1121,12 @@ async function chatDetail(id) {
   const p = c.prospects ?? {};
   const hasErr = (c.transcript ?? []).some((t) => t.role === "error");
   const nFiles = (c.files ?? []).length;
+  // One flow: the customer's answers → calculator → quote. Gemini improves it when it answers.
+  const ans = formAnswers(c), rec = goodRec(c.recommendation);
+  const seed = { ...answersToInputs(ans), ...(rec ? { buildHours: rec.build_hours, yourRate: rec.hourly_rate } : {}) };
+  const calc0 = priceCalc({ ...PRICE_DEFAULTS, ...seed, ...(c.pricing?.inputs ?? {}) });
+  const start = { ...starterQuote(c, ans), monthly_price: calc0.mid, setup_price: 0 };
+  const ansRows = [["Industry", ans.industry], ["Tasks", ans.tasks.join(", ")], ["How often", ans.often], ["Time each week", ans.hours], ["People", ans.people], ["Comes in by", ans.channels], ["Software", ans.software], ["Done looks like", ans.done]].filter(([, v]) => v);
   main.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center"><p class="small" style="margin:0"><a href="#chats">← Requests</a></p><button class="ghost small" id="del-chat">Delete this request</button></div>
     <h1 style="margin-bottom:4px">${esc(p.company_name ?? "Request")}</h1>
     <p class="muted small" style="margin-top:0">${esc(p.contact_email)} ${p.website ? `· <a href="${esc(p.website)}" target="_blank" rel="noopener">${esc(p.website)}</a>` : ""} · ${c.completed_at ? "sent " + fmt(c.completed_at) : "still chatting"}</p>
@@ -1081,6 +1137,7 @@ async function chatDetail(id) {
     </div>
     <section data-pane="need">
       ${hasErr ? `<div class="notice" style="border-left-color:#dc2626">The assistant couldn't answer at one point in this chat: ${esc(niceErr((c.transcript.find((t) => t.role === "error") || {}).content))}</div>` : ""}
+      ${ansRows.length ? `<div class="card answers"><p class="small muted" style="margin:0 0 8px">Their answers</p><dl>${ansRows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl></div>` : ""}
       <div class="card" style="white-space:pre-wrap">${esc(c.summary || "Not sent yet. The customer is still chatting and hasn't pressed Send request.")}</div>
       <details class="card"><summary><b>Full conversation</b> <span class="small muted">(${(c.transcript ?? []).filter((t) => t.role !== "error").length} messages)</span></summary>
         <div style="margin-top:10px">${(c.transcript ?? []).map((t) => t.role === "error"
@@ -1092,14 +1149,14 @@ async function chatDetail(id) {
     </section>
     <section data-pane="price" hidden>
       <div class="card"><p class="small muted" style="margin-top:0">Gemini's suggestion. Only you see this.</p><div id="rec">${recPanel(c.recommendation)}</div>
-        <div class="right" style="margin-top:14px;gap:10px;align-items:center"><span class="small muted" id="rec-when">${c.recommendation?.made_at ? `Made ${fmt(c.recommendation.made_at)}` : ""}</span>
+        <div class="right" style="margin-top:14px;gap:10px;align-items:center"><span class="small muted" id="rec-when">${rec?.made_at ? `Made ${fmt(rec.made_at)}` : ""}</span>
           <label class="small muted" style="display:flex;align-items:center;gap:6px">Your rate $<input id="rec-rate" type="number" min="1" value="${esc(c.recommendation?.hourly_rate ?? 75)}" style="width:80px">/h</label>
           <button id="rec-go">${c.recommendation ? "Regenerate" : "Get recommendation"}</button></div></div>
-      <details class="card"><summary><b>Work it out by hand</b> <span class="small muted">(price calculator)</span></summary><div style="margin-top:10px">${pricingPanel(c)}</div></details>
-      <div class="right"><button type="button" data-next="quote">Next: send quote →</button></div>
+      <details class="card" id="calc"${rec ? "" : " open"}><summary><b>Price calculator</b> <span class="small muted">(works without Gemini)</span></summary><div style="margin-top:10px">${pricingPanel(c, seed)}</div></details>
+      <div class="card pick"><span id="pick"></span><button type="button" data-next="quote">Next: send quote →</button></div>
     </section>
     <section data-pane="quote" hidden>
-      ${c.prospect_id ? quotePanel(c, quotes ?? []) : `<p class="muted small">This request isn't linked to a company.</p>`}
+      ${c.prospect_id ? quotePanel(c, quotes ?? [], start) : `<p class="muted small">This request isn't linked to a company.</p>`}
       ${c.ready_at ? `<div class="card"><b>✓ Marked ready</b> <span class="small muted">${fmt(c.ready_at)}. The customer's tracker shows "Ready".</span></div>`
         : (quotes ?? []).some((q) => q.status === "accepted") ? `<div class="card"><b>Accepted. Now set it up.</b>
           <p class="small muted">Add the tool on <a href="#tools">Tools</a> and start their trial. Then press the button: their tracker moves to "Ready" and they get a message.</p>
@@ -1131,9 +1188,25 @@ async function chatDetail(id) {
     if (!confirm("Delete this request, its transcript and any attached files? This can't be undone.")) return;
     busy(e.target, "Deleting…", async () => { await api("delete_chat", { chatId: id }); location.hash = "#chats"; });
   };
-  wirePricing(id);
-  wireRec(id);
+  // What goes into the quote, and where it came from. Fields you typed in step 3 are never overwritten.
+  const qf = $("#quote");
+  if (qf) qf.addEventListener("input", (e) => (e.target.dataset.typed = 1));
+  const pick = (vals, src) => {
+    if (qf) for (const [k, v] of Object.entries(vals)) { const el = qf.elements[k]; if (el && !el.dataset.typed && v != null && v !== "") el.value = v; }
+    const m = qf?.elements.monthly_price.value ?? vals.monthly_price, su = qf?.elements.setup_price.value ?? vals.setup_price ?? 0;
+    $("#pick").innerHTML = `Going into the quote: <b>$${esc(m)}/month</b>${Number(su) ? ` + <b>$${esc(su)} setup</b>` : ""} <span class="small muted">(from ${src})</span>`;
+    if ($("#q-src")) $("#q-src").textContent = `Filled in from ${src}${src === "Gemini" ? "" : " and the customer's answers"}.`;
+  };
+  $("#price-from").textContent = c.pricing ? "Your saved numbers. The price updates as you type."
+    : ansRows.length ? `Filled in from the customer's answers${[ans.hours && ans.hours + " a week", ans.people && ans.people + " people", ans.often && ans.often.toLowerCase()].filter(Boolean).map((x) => ", " + x).join("")}${rec ? ", plus Gemini's build hours" : ""}. Change anything that looks off.`
+    : "The customer skipped the quick questions, so these are starting guesses. Read step 1 and adjust.";
+  wirePricing(id, (r) => pick({ monthly_price: r.mid }, "the calculator"));
+  wireRec(id, (r) => {
+    const r2 = $("#pricing").fill({ buildHours: r.build_hours, yourRate: r.hourly_rate });
+    pick({ title: r.tool_name, description: r.what_it_does, monthly_price: r.monthly_price ?? r2.mid, setup_price: r.setup_price }, "Gemini");
+  }, rec);
   if (c.prospect_id) wireQuote(c);
+  pick({}, c.pricing ? "your saved calculator price" : rec ? "Gemini" : "the calculator");
   if ((c.files ?? []).length) {
     const items = await Promise.all(c.files.map(async (f) => {
       const { data } = await sb.storage.from("request-files").createSignedUrl(f.path, 3600);
