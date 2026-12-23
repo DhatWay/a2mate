@@ -2,6 +2,10 @@
 // 1) Put your Supabase project URL and anon (public) key below.
 const SUPABASE_URL = "https://reukdoxtagehqyjoosur.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_pRnokhU182kIuuYvoWR9Dg_Pu--NbfL";
+// Ä2mate — app.js (all pages). Plain JavaScript, no build step.
+// 1) Put your Supabase project URL and anon (public) key below.
+const SUPABASE_URL = "https://YOUR-PROJECT.supabase.co";
+const SUPABASE_ANON_KEY = "YOUR-SUPABASE-ANON-KEY";
 
 const page = document.body.dataset.page;
 // The founder dashboard and the customer pages keep separate sign-ins, so you can be
@@ -355,7 +359,7 @@ function ChatBox(el, token, who) {
 }
 
 // ---------- tool runner (works for every tool) ----------
-function ToolRunner(el, spec, prospectId) {
+function ToolRunner(el, spec, prospectId, opts = {}) {
   el.innerHTML = `
     <form class="card" style="display:grid;gap:10px">
       ${spec.fields.map((f) => `<label style="display:grid;gap:4px"><span class="small muted">${esc(f.label)}</span>${
@@ -365,11 +369,14 @@ function ToolRunner(el, spec, prospectId) {
       <div><button type="submit">Run</button></div><div class="err small"></div>
     </form><div class="out"></div>`;
   const form = $("form", el), out = $(".out", el);
+  for (const x of opts.example ?? []) { const f = form.elements[x.field]; if (f) f.value = x.value; }
+  if (opts.button) $("[type=submit]", form).textContent = opts.button;
   form.onsubmit = (e) => {
     e.preventDefault();
     busy($("[type=submit]", form), "Working…", async () => {
       out.innerHTML = "";
-      const { result } = await api("run", { slug: spec.slug, input: Object.fromEntries(new FormData(form)), prospectId });
+      const input = Object.fromEntries(new FormData(form));
+      const { result } = opts.test ? await api("test_tool", { slug: spec.slug, input }) : await api("run", { slug: spec.slug, input, prospectId });
       if (result.kind === "text") out.innerHTML = `<div class="card" style="white-space:pre-wrap">${esc(result.text)}</div>`;
       else {
         out.innerHTML = `<div class="card result-table"><table><thead><tr>${result.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead>
@@ -441,7 +448,81 @@ const HERO_ART = `<svg class="hero-art" viewBox="0 0 640 240" role="img" aria-la
   <text x="332" y="226" text-anchor="middle" font-size="14" font-weight="700" fill="#6b7190">Your custom tool</text>
   <text x="540" y="226" text-anchor="middle" font-size="14" font-weight="700" fill="#6b7190">Handled for you</text></svg>`;
 
+// =====================================================================
+// PRIVACY POLICY AND TERMS (index.html#privacy, index.html#terms)
+// Fill in the four blanks below. While any blank is left, the pages show a "draft" banner.
+// Have a lawyer read both pages before you launch.
+// =====================================================================
+const LEGAL = {
+  business: "[Your legal business name, e.g. Ä2mate LLC]",
+  email: "[Contact email, e.g. hello@yourdomain.com]",
+  address: "[Mailing address]",
+  state: "[Your state, e.g. Georgia]",
+  updated: "December 23, 2026",
+};
+function legalPage(kind) {
+  const L = Object.fromEntries(Object.entries(LEGAL).map(([k, v]) => [k, esc(v)]));
+  const draft = Object.values(LEGAL).some((v) => v.startsWith("["));
+  const banner = draft ? `<div class="notice" style="border-left-color:#f59e0b"><b>Draft.</b> Fill in the blanks in brackets and have a lawyer review this page before launch.</div>` : "";
+  const privacy = `<h1>Privacy Policy</h1><p class="muted small">Last updated ${L.updated}</p>${banner}
+    <p>This policy explains what ${L.business} ("Ä2mate", "we") collects when you use this website and our tools, why, and who helps us run it. Questions: ${L.email}.</p>
+    <h2>What we collect</h2>
+    <ul><li><b>Account details:</b> your company name, email address and password. Passwords are stored by our sign-in provider in scrambled (hashed) form; we never see them.</li>
+      <li><b>Your requests:</b> what you type in the request chat, your answers to the quick questions, and any files you attach.</li>
+      <li><b>Messages</b> between you and us inside your account.</li>
+      <li><b>Tool use:</b> what you paste into a tool is sent to the AI to produce your result; we don't save it. We do count how often you use each tool, for your time-saved report.</li>
+      <li><b>Quotes and billing:</b> quotes we send you and whether you accept them. Card payments are handled by Stripe; we never receive or store your card number.</li>
+      <li><b>Business contact information</b> about companies we may email, gathered from public websites and business listings (company name, website, business email address).</li></ul>
+    <h2>How we use it</h2>
+    <p>To understand what you need, prepare quotes, build and run your tools, talk with you, bill you if you subscribe, and send a small number of business emails to companies that may benefit from our service. We don't sell personal information and we don't show ads.</p>
+    <h2>Who helps us run the service</h2>
+    <ul><li><b>Supabase</b> stores our database, files and sign-ins.</li>
+      <li><b>Google Gemini</b> (an AI service) reads your requests and the text you put into your tools so it can answer, suggest a tool and produce results. [If you use Gemini's free tier, Google may use this content to improve its products; on a paid plan it does not. Update this sentence to match your plan.]</li>
+      <li><b>Stripe</b> processes payments.</li>
+      <li><b>Zoho</b> sends and receives our email.</li>
+      <li><b>Tavily</b> runs web searches we use to find businesses.</li>
+      <li><b>GitHub Pages</b> hosts this website.</li></ul>
+    <p>Each of these companies handles data under its own privacy terms.</p>
+    <h2>Cookies and storage</h2><p>We keep you signed in using your browser's local storage. We don't use advertising or tracking cookies.</p>
+    <h2>Business emails and opting out</h2><p>Every outreach email includes a link to stop further emails, and replying "stop" works too. Once you opt out or reply, we don't email you again.</p>
+    <h2>How long we keep it</h2><p>We keep your account and requests while your account is open. Ask us to delete your account and we'll delete your data within 30 days, except records we must keep for tax or legal reasons.</p>
+    <h2>Your choices</h2><p>You can ask to see, correct or delete your information, or close your account, by emailing ${L.email}. Depending on where you live, you may have more rights under local law.</p>
+    <h2>Security</h2><p>Data is sent over encrypted connections, and access is limited by account. No system is perfectly secure, so please use a strong password.</p>
+    <h2>Children</h2><p>This service is for businesses and isn't meant for anyone under 18.</p>
+    <h2>Changes</h2><p>If we change this policy we'll update the date above, and tell account holders about important changes.</p>
+    <h2>Contact</h2><p>${L.business}<br>${L.address}<br>${L.email}</p>`;
+  const terms = `<h1>Terms of Service</h1><p class="muted small">Last updated ${L.updated}</p>${banner}
+    <p>These terms are an agreement between you (the business using Ä2mate) and ${L.business} ("we"). By creating an account or using a tool, you agree to them.</p>
+    <h2>What we provide</h2><p>You describe work your team does by hand. We may offer a quote for a custom tool that helps with it. If you accept, we set up the tool in your account so you can use it.</p>
+    <h2>Quotes, free trials and subscriptions</h2>
+    <ul><li>A quote shows the monthly price, any one-time setup fee, and the length of the free trial. Accepting a quote starts a free trial; nothing is charged when you accept.</li>
+      <li>To keep using a tool after the trial, you subscribe. Subscriptions are billed monthly in advance through Stripe until you cancel. Any setup fee is charged when you subscribe.</li>
+      <li>You can cancel any time from the <b>Billing</b> button in your account. Cancelling stops future charges; you keep access until the end of the period you've paid for. [Refund policy: state yours here, e.g. "Payments are non-refundable except where the law requires."]</li>
+      <li>If we change a price, we'll tell you at least 30 days before it applies to you.</li></ul>
+    <h2>Your account</h2><p>Keep your password private. You're responsible for what happens under your account and for the information you put into it. You must be authorized to act for the business you sign up for.</p>
+    <h2>Using the tools responsibly</h2><p>Tools use AI, and AI can make mistakes. Check results before relying on them, especially anything sent to customers, money matters, or legal, medical or safety decisions. Don't put information into a tool that you're not allowed to share, and don't use the service for anything illegal, harmful or abusive.</p>
+    <h2>Your content</h2><p>What you put into Ä2mate stays yours. You give us permission to store and process it only to run the service for you, as described in our <a href="index.html#privacy">Privacy Policy</a>.</p>
+    <h2>Availability</h2><p>We work to keep the service running but can't promise it will always be available or error-free. Outside services we rely on, including the AI provider, are sometimes busy or down.</p>
+    <h2>Ending the service</h2><p>You can close your account any time. We may suspend or close accounts that break these terms or don't pay. If we stop offering a tool, we'll give you notice and stop billing you for it.</p>
+    <h2>Limits on our responsibility</h2><p>The service is provided "as is." To the extent the law allows, we aren't liable for indirect or lost-profit damages, and our total liability for any claim is limited to what you paid us in the 3 months before it.</p>
+    <h2>Governing law</h2><p>These terms are governed by the laws of ${L.state}, USA.</p>
+    <h2>Changes</h2><p>We may update these terms. We'll change the date above and tell account holders about important changes before they apply.</p>
+    <h2>Contact</h2><p>${L.business}<br>${L.address}<br>${L.email}</p>`;
+  main.innerHTML = `<article class="legal">${kind === "terms" ? terms : privacy}<p class="small" style="margin-top:32px"><a href="index.html">← Back to Ä2mate</a></p></article>`;
+  scrollTo(0, 0);
+}
+// A small footer with the policy links on the public and customer pages.
+if (page !== "console") {
+  const f = document.createElement("footer");
+  f.className = "site-foot";
+  f.innerHTML = `© ${new Date().getFullYear()} Ä2mate <a href="index.html#privacy">Privacy</a> <a href="index.html#terms">Terms</a>`;
+  document.addEventListener("DOMContentLoaded", () => document.body.append(f));
+  if (document.readyState !== "loading") document.body.append(f);
+}
+if (page === "index") addEventListener("hashchange", () => { if (["#privacy", "#terms"].includes(location.hash) || location.hash === "") home(); });
+
 async function home() {
+  if (location.hash === "#privacy" || location.hash === "#terms") { renderNav([], null); return legalPage(location.hash.slice(1)); }
   const user = await me();
   renderNav(user?.role === "client" ? [["app.html#", "My tools"]] : [], user?.role === "client" ? user : null);
   const token = new URLSearchParams(location.search).get("p");
@@ -517,7 +598,7 @@ async function consolePage() {
     await sb.auth.signOut({ scope: "local" });
     return loginView("founder", "Wrong email or password.");
   }
-  renderNav([["#overview", "Home"], ["#chats", "Requests"], ["#prospects", "Customers"], ["#outreach", "Outreach"], ["#messages", `Messages<span class="badge" data-unread></span>`], ["#tools", "Tools"], ["#settings", "Settings"]], user);
+  renderNav([["#overview", "Home"], ["#chats", "Requests"], ["#prospects", "Customers"], ["#outreach", "Outreach"], ["#messages", `Messages<span class="badge" data-unread></span>`], ["#tools", "Tools"], ["#launch", "Launch"], ["#settings", "Settings"]], user);
   founderUser = user;
   window.onhashchange = route;
   listenForMessages("founder");
@@ -529,7 +610,7 @@ function route() {
   const [view, a, b, c] = (location.hash.slice(1) || "overview").split("/");
   msgListener = null;
   main.innerHTML = `<p class="muted">Loading…</p>`;
-  const views = { overview, prospects: () => prospects(a), prospect: () => prospectDetail(a), outreach, chats, chat: () => chatDetail(a), tools, tool: () => toolDetail(a, b === "test" ? c : null), messages: () => (a ? founderThread(a, founderUser) : inbox()), settings };
+  const views = { overview, prospects: () => prospects(a), prospect: () => prospectDetail(a), outreach, chats, chat: () => chatDetail(a), tools, tool: () => toolDetail(a, b === "test" ? c : null), messages: () => (a ? founderThread(a, founderUser) : inbox()), settings, launch };
   (views[view] ?? overview)().catch((e) => (main.innerHTML = notice(e.message)));
 }
 
@@ -559,6 +640,106 @@ async function overview() {
       <a class="card" href="#chats"><span class="small muted">quotes accepted</span><b>${Q.filter((q) => q.status === "accepted").length}</b></a>
     </div>
     <p class="small muted" style="margin-top:18px">Server status, keys and the Gemini test are under <a href="#settings">Settings</a>.</p>`;
+  launchState().then((L) => {
+    if (!L.next || !$("h1")) return;
+    $("h1").insertAdjacentHTML("afterend", `<a class="card launch-next" href="#launch"><span>🚀 <b>Launch checklist: ${L.done} of ${L.items.length} done.</b> Next: ${esc(L.next.title)}</span><span class="muted">→</span></a>`);
+  }).catch(() => {});
+}
+
+// =====================================================================
+// LAUNCH CHECKLIST: ticks itself when the site can see a step is done; tap to tick the rest.
+// Secret values stay in Supabase; this only asks the server whether each one is set.
+// =====================================================================
+const SERVER_VERSION = "gemini-13";
+async function launchState() {
+  let h = null; try { h = await api("health"); } catch { /* server unreachable */ }
+  const k = h?.keys ?? {};
+  const has = async (table, col = "id") => !(await sb.from(table).select(col).limit(1)).error;
+  const [q, ap, spec, ready, subs, firstSent] = await Promise.all([
+    has("quotes"), sb.from("autopilot").select("*").eq("id", 1).maybeSingle(), has("tools", "spec"), has("chats", "ready_at"),
+    sb.from("subscriptions").select("id", { count: "exact", head: true }),
+    sb.from("outreach_emails").select("sent_at").eq("status", "sent").order("sent_at").limit(1).maybeSingle(),
+  ]);
+  const a = ap.data;
+  const manual = JSON.parse(localStorage.getItem("a2mate-launch") || "{}");
+  const ownDomain = !/github\.io$/.test(location.hostname) && !/localhost|127\.0\.0\.1/.test(location.hostname);
+  const warmDays = firstSent.data ? Math.floor((Date.now() - new Date(firstSent.data.sent_at)) / 86400000) : 0;
+  const legalDone = !Object.values(LEGAL).some((v) => v.startsWith("["));
+  const sb_ = `<a href="https://supabase.com/dashboard" target="_blank" rel="noopener">Supabase</a>`;
+  const secret = (name, what) => `<li>${sb_} → your project → <b>Edge Functions</b> → <b>Secrets</b> → <b>Add new secret</b>. Name: <code>${name}</code>, value: ${what}. Save.</li>`;
+  const items = [
+    { id: "db", title: "Update your database", auto: q && !!a && spec && ready, when: "Now (free)",
+      steps: `<ol><li>Open ${sb_} → your project → <b>SQL Editor</b> → <b>New query</b>.</li><li>Paste all of <b>update-7.sql</b> → <b>Run</b>. Then the same with <b>update-8.sql</b>, then <b>update-9.sql</b>. Each is safe to run again.</li><li>Come back here and refresh.</li></ol>` },
+    { id: "server", title: "Update the server code", auto: h?.version === SERVER_VERSION, when: "Now (free)",
+      note: h ? `Live version: ${esc(h.version ?? "old")}` : "Can't reach the server.",
+      steps: `<ol><li>${sb_} → <b>Edge Functions</b> → <b>api</b> → <b>Code</b>.</li><li>Select everything, delete it, paste the newest <b>edge-function-api.ts</b> → <b>Deploy</b>.</li><li>Refresh this page. It should say ${SERVER_VERSION}.</li></ol>` },
+    { id: "schedule", title: "Connect the outreach autopilot", auto: !!a?.fn_url && !!a?.last_run, when: "Now (free)",
+      note: a?.fn_url && !a?.last_run ? "Connected. Waiting for the first run (within 3 hours), or press Run now on Outreach." : "",
+      steps: `<ol><li>Open <a href="#outreach">Outreach</a> once. That connects the schedule.</li><li>Optional: press <b>Run now</b> to see it work. Emails wait in the queue; nothing is sent yet.</li></ol>` },
+    { id: "stripe", title: "Stripe in test mode", auto: !!(k.STRIPE_SECRET_KEY && k.STRIPE_WEBHOOK_SECRET), when: "Now (free)",
+      steps: `<ol><li>Sign up at <a href="https://dashboard.stripe.com/register" target="_blank" rel="noopener">stripe.com</a>. Keep <b>Test mode</b> on (top right).</li>
+        <li>Stripe → <b>Developers</b> → <b>API keys</b> → copy the <b>Secret key</b> (starts with <code>sk_test_</code>).</li>${secret("STRIPE_SECRET_KEY", "the key you copied")}
+        <li>Stripe → <b>Developers</b> → <b>Webhooks</b> → <b>Add endpoint</b>. URL (copy exactly): <code>${esc(SUPABASE_URL.replace(/\/$/, ""))}/functions/v1/api</code>. Events: <code>checkout.session.completed</code>, <code>customer.subscription.updated</code>, <code>customer.subscription.deleted</code>.</li>
+        <li>Open the new endpoint → <b>Signing secret</b> → <b>Reveal</b> → copy (starts with <code>whsec_</code>).</li>${secret("STRIPE_WEBHOOK_SECRET", "the signing secret")}
+        <li>Stripe → <b>Settings</b> → <b>Billing</b> → <b>Customer portal</b> → <b>Activate</b>.</li></ol>` },
+    { id: "testpay", title: "Try a test payment", auto: (subs.count ?? 0) > 0, when: "Now (free)",
+      steps: `<ol><li>Sign in as your test customer (your second Gmail) in another browser tab.</li><li>On a tool in <b>My tools</b>, tap <b>Keep it</b>.</li><li>Pay with card <code>4242 4242 4242 4242</code>, any future date, any 3-digit code.</li><li>The tool should show <b>Subscribed</b>. This box ticks itself.</li></ol>` },
+    { id: "domain", title: "Buy your domain", manual: true, when: "2–3 weeks before launch (~$10/year)",
+      steps: `<ol><li>Go to <a href="https://domains.cloudflare.com" target="_blank" rel="noopener">domains.cloudflare.com</a> and search for your name (e.g. geta2mate.com).</li><li>Buy it. Cloudflare charges cost price, no markup.</li><li>Tick this box.</li></ol>` },
+    { id: "connect", title: "Point the domain at your site", auto: ownDomain && h?.app_url === location.origin, when: "Right after buying",
+      note: ownDomain && h?.app_url !== location.origin ? `Site is on your domain, but APP_URL is still ${esc(h?.app_url || "empty")}.` : "",
+      steps: `<ol><li>Cloudflare → your domain → <b>DNS</b> → <b>Add record</b>: type <b>CNAME</b>, name <code>www</code>, target <code>dhatway.github.io</code>, proxy <b>off</b> (grey cloud).</li>
+        <li>Add four <b>A</b> records, name <code>@</code>: <code>185.199.108.153</code>, <code>185.199.109.153</code>, <code>185.199.110.153</code>, <code>185.199.111.153</code> (proxy off).</li>
+        <li>GitHub → repo <b>a2mate</b> → <b>Settings</b> → <b>Pages</b> → <b>Custom domain</b> → type your domain → <b>Save</b>. When it's green, tick <b>Enforce HTTPS</b>.</li>
+        ${secret("APP_URL", "<code>https://yourdomain.com</code> (no slash at the end). Edit the existing one")}
+        <li>Open your dashboard at the new address and sign in again (sign-ins are kept per address). This box ticks itself there.</li></ol>` },
+    { id: "authurl", title: "Tell Supabase sign-in about the new address", manual: true, when: "Same day",
+      steps: `<ol><li>${sb_} → <b>Authentication</b> → <b>URL Configuration</b>.</li><li><b>Site URL</b>: <code>https://yourdomain.com</code>.</li><li><b>Redirect URLs</b> → <b>Add URL</b>: <code>https://yourdomain.com/**</code>. Keep the old github.io one for now.</li><li>Tick this box.</li></ol>` },
+    { id: "zoho", title: "Set up your Zoho mailbox", auto: !!(k.SMTP_HOST && k.SMTP_USER && k.SMTP_PASS && k.EMAIL_FROM), when: "Right after the domain (~$1/month)",
+      steps: `<ol><li>Sign up for <a href="https://www.zoho.com/mail/zohomail-pricing.html" target="_blank" rel="noopener">Zoho Mail Lite</a> with your domain. Follow Zoho's steps to add its DNS records in Cloudflare (MX, SPF, DKIM). Zoho checks them for you.</li>
+        <li>Zoho → <b>Settings</b> → <b>Mail Accounts</b> → <b>IMAP Access</b> → turn on.</li>
+        <li>Zoho → <b>My Account</b> → <b>Security</b> → <b>App Passwords</b> → generate one called "Ä2mate". Copy it.</li>
+        ${secret("SMTP_HOST", "<code>smtp.zoho.com</code>")}${secret("SMTP_USER", "your Zoho address")}${secret("SMTP_PASS", "the app password")}${secret("EMAIL_FROM", "<code>Your Name &lt;you@yourdomain.com&gt;</code>")}</ol>` },
+    { id: "address", title: "Your name and mailing address", auto: !!(k.FOUNDER_NAME && k.POSTAL_ADDRESS), when: "With the mailbox",
+      steps: `<ol><li>The law (CAN-SPAM) requires a real mailing address in every cold email. A PO box or a virtual mailbox address is fine.</li>${secret("FOUNDER_NAME", "your name as it should sign emails")}${secret("POSTAL_ADDRESS", "the mailing address on one line")}</ol>` },
+    { id: "resetmail", title: "Password-reset codes from your Zoho address", manual: true, when: "With the mailbox",
+      steps: `<ol><li>${sb_} → <b>Authentication</b> → <b>Emails</b> → <b>SMTP Settings</b> → turn on custom SMTP.</li><li>Host <code>smtp.zoho.com</code>, port <code>465</code>, username = your Zoho address, password = the app password, sender = your Zoho address.</li><li><b>Emails</b> → <b>Templates</b> → <b>Reset Password</b>: add the line <code>Your code: {{ .Token }}</code>. Save.</li><li>Try <b>Forgot password?</b> with your test customer. Tick this box when the code arrives.</li></ol>` },
+    { id: "sending", title: "Turn on sending and warm up the address", auto: !!a?.sending && warmDays >= 14, when: "2 weeks before launch",
+      note: a?.sending ? (warmDays < 14 ? `Warm-up: day ${warmDays + 1} of 14. Keep it at 10 a day.` : "Warm-up done.") : "",
+      steps: `<ol><li>Open <a href="#outreach">Outreach</a> → turn <b>Sending</b> on. Leave <b>Emails per day</b> at 10.</li><li>Leave it for 14 days so inboxes learn to trust the new address. This box ticks itself after day 14.</li></ol>` },
+    { id: "legal", title: "Finish the privacy policy and terms", auto: legalDone && !!manual.lawyer, when: "Before launch",
+      note: legalDone ? (manual.lawyer ? "" : "Blanks filled. Tick below once a lawyer has read them.") : "Some blanks in brackets are still empty.",
+      steps: `<ol><li>Read <a href="index.html#privacy" target="_blank">Privacy</a> and <a href="index.html#terms" target="_blank">Terms</a>.</li><li>In GitHub, open <b>app.js</b>, search for <code>const LEGAL</code>, and replace the four bracketed blanks (business name, email, address, state). Also fix the two other bracketed notes on the pages (Gemini plan and refunds). Commit.</li><li>Have a lawyer read both pages, then tick: <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" data-tick="lawyer" ${manual.lawyer ? "checked" : ""}> A lawyer reviewed them</label></li></ol>` },
+    { id: "gemini", title: "Turn on Gemini's paid plan", manual: true, when: "Before real customers send files",
+      steps: `<ol><li>On the free plan, Google may use what's sent to Gemini to improve its products. Paid plans don't, and they don't get "busy" as often.</li><li>Go to <a href="https://aistudio.google.com/" target="_blank" rel="noopener">Google AI Studio</a> → <b>Get API key</b> → your key's project → <b>Set up billing</b>. You pay only for what you use.</li><li>Your key stays the same; nothing to change in Supabase. Tick this box.</li></ol>` },
+    { id: "live", title: "Switch Stripe to live", manual: true, when: "Launch day",
+      steps: `<ol><li>Stripe → turn <b>Test mode</b> off. Finish Stripe's account questions (bank account for payouts).</li><li>Repeat the Stripe steps above with the live keys: new <code>STRIPE_SECRET_KEY</code> (<code>sk_live_</code>), a new live webhook endpoint and its <code>STRIPE_WEBHOOK_SECRET</code>, and activate the live Customer portal.</li><li>Tick this box.</li></ol>` },
+    { id: "cap", title: "Raise outreach to 30–40 a day", auto: (a?.daily_cap ?? 0) >= 30, when: "After the 2-week warm-up",
+      steps: `<ol><li>Open <a href="#outreach">Outreach</a> → <b>Emails per day</b> → 30 (later 40) → <b>Save</b>.</li></ol>` },
+    { id: "fulltest", title: "Full test as a customer", manual: true, when: "Launch day",
+      steps: `<ol><li>As your test customer: create an account, send a request, accept a quote, use the tool, tap <b>Keep it</b> and pay.</li><li>As you: check each step showed up (Home, Requests, Messages).</li><li>Tick this box. You're live. 🎉</li></ol>` },
+  ];
+  for (const it of items) it.done = it.manual ? !!manual[it.id] : !!it.auto;
+  return { items, done: items.filter((i) => i.done).length, next: items.find((i) => !i.done) };
+}
+
+async function launch() {
+  main.innerHTML = `<h1>Launch checklist</h1><p class="muted small">Loading…</p>`;
+  const L = await launchState();
+  main.innerHTML = `<h1>Launch checklist</h1>
+    <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><b>${L.done} of ${L.items.length} done</b><span class="small muted">Boxes with ⚡ tick themselves when the site sees it's done. Tap the others yourself.</span></div>
+      <div class="bar"><span style="width:${Math.round((L.done / L.items.length) * 100)}%"></span></div></div>
+    ${L.items.map((it, i) => `<details class="card launch-item${it.done ? " done" : ""}${it === L.next ? " next" : ""}" ${it === L.next ? "open" : ""}>
+      <summary><span class="tick">${it.done ? "✓" : i + 1}</span><span class="t"><b>${esc(it.title)}</b>${it === L.next ? ` <span class="pill trial">next</span>` : ""}<span class="small muted">${esc(it.when)} · ${it.manual ? "tick yourself" : "⚡ ticks itself"}</span></span></summary>
+      ${it.note ? `<p class="small" style="margin:12px 0 0"><b>${it.note}</b></p>` : ""}
+      <div class="small how">${it.steps}</div>
+      ${it.manual ? `<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" data-tick="${it.id}" ${it.done ? "checked" : ""}> Done</label>` : ""}
+    </details>`).join("")}`;
+  document.querySelectorAll("[data-tick]").forEach((x) => (x.onchange = () => {
+    const m = JSON.parse(localStorage.getItem("a2mate-launch") || "{}");
+    m[x.dataset.tick] = x.checked; localStorage.setItem("a2mate-launch", JSON.stringify(m));
+    launch();
+  }));
 }
 
 async function settings() {
@@ -1092,6 +1273,19 @@ function wireRec(chatId, onRec = () => {}, prev = null) {
   .switch span::before{content:"";position:absolute;width:24px;height:24px;left:4px;top:4px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.2);transition:.2s}
   .switch input:checked+span{background:linear-gradient(90deg,#2eedee,#8d3ce4)}.switch input:checked+span::before{transform:translateX(24px)}
   .switch input:disabled+span{opacity:.45;cursor:not-allowed}
+  .explain{background:linear-gradient(135deg,rgba(46,237,238,.08),rgba(141,60,228,.08))}
+  .center-card{text-align:center;padding:32px}
+  .answers-dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0;font-size:14px}.answers-dl dt{color:#6b7190;font-weight:600}.answers-dl dd{margin:0}
+  .legal{max-width:760px;margin:0 auto}.legal h2{margin-top:28px}.legal p,.legal li{line-height:1.6}
+  .site-foot{text-align:center;padding:28px 16px 40px;font-size:13px;color:#6b7190}.site-foot a{margin:0 8px}
+  .bar{height:10px;border-radius:99px;background:#eef0f6;margin-top:12px;overflow:hidden}.bar span{display:block;height:100%;background:linear-gradient(90deg,#2eedee,#8d3ce4)}
+  .launch-item summary{display:flex;gap:14px;align-items:center;list-style:none;cursor:pointer}.launch-item summary::-webkit-details-marker{display:none}
+  details.launch-item{display:block}.launch-item .t{display:grid;gap:2px;justify-items:start}.launch-item .pill,#build .pill{width:max-content;flex:none}
+  .launch-item .tick{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:#eef0f6;color:#6b7190;font-weight:800}
+  .launch-item.done .tick{background:var(--grad);color:#fff}.launch-item.done .t b{color:#6b7190}
+  .launch-item.next{box-shadow:0 0 0 3px rgba(53,168,247,.45),var(--shadow-sm)}
+  .launch-item .how ol{margin:12px 0 0;padding-left:20px}.launch-item .how li{margin:6px 0;line-height:1.55}
+  .launch-next{display:flex;justify-content:space-between;align-items:center;color:inherit;background:linear-gradient(135deg,rgba(46,237,238,.1),rgba(141,60,228,.1))}
   .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
   .tabs button{background:#fff;color:var(--ink,#151937);border:1px solid var(--line);box-shadow:var(--shadow-sm)}
   .tabs button.on{background:var(--grad);color:#fff;border-color:transparent}
@@ -1188,6 +1382,60 @@ function wireQuote(c) {
   };
 }
 
+// Marks a request ready: the customer's tracker moves to "Ready" and they get a message.
+async function markReady(c, name) {
+  const { error } = await sb.from("chats").update({ ready_at: new Date().toISOString() }).eq("id", c.id);
+  if (error) throw new Error(/ready_at/.test(error.message) ? "Run update-7.sql in Supabase first." : error.message);
+  await sb.from("messages").insert({ prospect_id: c.prospect_id, sender: "founder", sender_id: founderUser?.id,
+    body: `🎉 Your tool "${name}" is ready, and your free trial has started. Open My tools to use it.` });
+}
+
+// Step 4: build the tool with Gemini, try it, change it in plain words, give it to the customer.
+const customSlug = (chatId) => `custom-${chatId.replace(/-/g, "").slice(0, 10)}`;
+async function buildPanel(c, quotes) {
+  const el = $("#build"), q = quotes.find((x) => x.status === "accepted");
+  const { data: tool } = await sb.from("tools").select("*").eq("slug", customSlug(c.id)).maybeSingle();
+  const { data: given } = tool ? await sb.from("tool_access").select("*").eq("tool_id", tool.id).eq("prospect_id", c.prospect_id).maybeSingle() : { data: null };
+  const sp = tool?.spec;
+  if (!sp) {
+    el.innerHTML = `<div class="card center-card">${icon("wand", 40)}<p style="margin:10px 0 16px">Gemini will set up <b>${esc(q?.title ?? "the tool")}</b> from the customer's answers and conversation. Takes about 20 seconds.</p>
+      <button id="b-go">Build this tool</button><div class="err small" id="b-err" style="margin-top:8px"></div></div>
+      <details class="card"><summary class="small">Built it another way?</summary><p class="small muted">If you set up their tool yourself on the Tools page, press this to tell them it's ready.</p>
+        <div class="right"><span class="err small" id="ready-err"></span><button class="ghost" id="mark-ready">Mark ready and tell the customer</button></div></details>`;
+    $("#b-go").onclick = (e) => busy(e.target, "Gemini is building it…", async () => { await api("build_tool", { chatId: c.id }); await buildPanel(c, quotes); }, $("#b-err"));
+    $("#mark-ready").onclick = (e) => busy(e.target, "Saving…", async () => { await markReady(c, q?.title ?? "your tool"); await chatDetail(c.id); }, $("#ready-err"));
+    return;
+  }
+  el.innerHTML = `<div class="card">
+      <div class="row" style="justify-content:space-between;align-items:baseline"><h3 style="margin:0">${esc(sp.name)}</h3>${given ? `<span class="pill subscribed">given to customer</span>` : `<span class="pill trial">not given yet</span>`}</div>
+      <p style="margin:6px 0 14px">${esc(sp.description)}</p>
+      ${sp.needs_outside_connection ? `<div class="notice" style="border-left-color:#f59e0b"><b>Heads up:</b> ${esc(sp.connection_note)}</div>` : ""}
+      <dl class="answers-dl"><dt>They fill in</dt><dd>${sp.fields.map((f) => esc(f.label)).join(", ")}</dd>
+        <dt>They get back</dt><dd>${sp.output_kind === "table" ? `A table: ${sp.columns.map(esc).join(", ")}` : "Written text"}</dd>
+        <dt>Time saved</dt><dd>About ${esc(Math.round(sp.minutes_saved_per_use || 0))} minutes each use (used for their hours-saved report)</dd></dl>
+      <details style="margin-top:10px"><summary class="small muted">What Gemini is told to do each time</summary><p class="small" style="white-space:pre-wrap">${esc(sp.instructions)}</p></details>
+    </div>
+    <h3>Try it</h3><p class="small muted" style="margin-top:0">Filled in with a made-up example. Change it or paste something real.</p><div id="b-try"></div>
+    <h3>Change something</h3>
+    <form id="b-change" class="card" style="display:grid;gap:10px"><textarea name="change" required placeholder="In plain words, e.g. add a column for the tenant's phone number, or make replies shorter"></textarea>
+      <div class="right"><span class="err small"></span><button class="ghost">Update the tool</button></div></form>
+    ${given ? `<div class="card"><b>✓ Given to the customer</b> <span class="small muted">${fmt(given.trial_started_at)}. Free trial until ${new Date(given.trial_ends_at).toLocaleDateString()}. It's on their My tools page.</span></div>`
+      : `<div class="card pick"><span>Happy with it? This starts their ${esc(tool.trial_days)}-day free trial, puts the tool on their <b>My tools</b> page and sends them a message.</span>
+          <span><span class="err small" id="give-err"></span> <button id="b-give">Give it to the customer</button></span></div>`}`;
+  ToolRunner($("#b-try"), { ...sp, slug: tool.slug }, null, { test: true, example: sp.example, button: "Try it" });
+  $("#b-change").onsubmit = (e) => {
+    e.preventDefault();
+    busy($("button", e.target), "Updating…", async () => { await api("build_tool", { chatId: c.id, change: e.target.change.value }); await buildPanel(c, quotes); }, $(".err", e.target));
+  };
+  const g = $("#b-give");
+  if (g) g.onclick = () => busy(g, "Starting their trial…", async () => {
+    await api("grant", { toolId: tool.id, prospectId: c.prospect_id, days: tool.trial_days });
+    await sb.from("tool_access").update({ minutes_per_run: Math.round(sp.minutes_saved_per_use || 0) || null }).eq("tool_id", tool.id).eq("prospect_id", c.prospect_id);
+    if (!c.ready_at) await markReady(c, sp.name);
+    await chatDetail(c.id);
+  }, $("#give-err"));
+}
+
 async function chatDetail(id) {
   const { data: c } = await sb.from("chats").select("*, prospects(*)").eq("id", id).maybeSingle();
   if (!c) return (main.innerHTML = notice("Chat not found."));
@@ -1195,6 +1443,7 @@ async function chatDetail(id) {
   const p = c.prospects ?? {};
   const hasErr = (c.transcript ?? []).some((t) => t.role === "error");
   const nFiles = (c.files ?? []).length;
+  const accepted = (quotes ?? []).some((q) => q.status === "accepted");
   // One flow: the customer's answers → calculator → quote. Gemini improves it when it answers.
   const ans = formAnswers(c), rec = goodRec(c.recommendation);
   const seed = { ...answersToInputs(ans), ...(rec ? { buildHours: rec.build_hours, yourRate: rec.hourly_rate } : {}) };
@@ -1208,6 +1457,7 @@ async function chatDetail(id) {
       <button type="button" data-tab="need">1. What they need</button>
       <button type="button" data-tab="price">2. Price</button>
       <button type="button" data-tab="quote">3. Send quote${(quotes ?? []).length ? " ✓" : ""}</button>
+      ${accepted ? `<button type="button" data-tab="build">4. Build the tool${c.ready_at ? " ✓" : ""}</button>` : ""}
     </div>
     <section data-pane="need">
       ${hasErr ? `<div class="notice" style="border-left-color:#dc2626">The assistant couldn't answer at one point in this chat: ${esc(niceErr((c.transcript.find((t) => t.role === "error") || {}).content))}</div>` : ""}
@@ -1231,11 +1481,12 @@ async function chatDetail(id) {
     </section>
     <section data-pane="quote" hidden>
       ${c.prospect_id ? quotePanel(c, quotes ?? [], start) : `<p class="muted small">This request isn't linked to a company.</p>`}
-      ${c.ready_at ? `<div class="card"><b>✓ Marked ready</b> <span class="small muted">${fmt(c.ready_at)}. The customer's tracker shows "Ready".</span></div>`
-        : (quotes ?? []).some((q) => q.status === "accepted") ? `<div class="card"><b>Accepted. Now set it up.</b>
-          <p class="small muted">Add the tool on <a href="#tools">Tools</a> and start their trial. Then press the button: their tracker moves to "Ready" and they get a message.</p>
-          <div class="right"><span class="err small" id="ready-err"></span><button id="mark-ready">Mark ready and tell the customer</button></div></div>`
-        : `<p class="small muted">After they accept, you'll set up the tool here and mark it ready.</p>`}
+      ${accepted ? `<div class="card pick"><span><b>They accepted.</b> Next, build the tool they'll use.</span><button type="button" data-next="build">Next: build the tool →</button></div>`
+        : `<p class="small muted">After they accept, step 4 appears: you build the tool and give it to them.</p>`}
+    </section>
+    <section data-pane="build" hidden>
+      <div class="card explain"><b>What's the tool?</b> It's what the customer uses every day after their trial starts: a page in their account where they paste in their work (an email, a list, a form) and get it back done, like a sorted table or a written reply. Press the button and Gemini sets it up from what they told you. You try it here first, then give it to them.</div>
+      <div id="build"><p class="muted small">Loading…</p></div>
     </section>`;
   const show = (t) => {
     document.querySelectorAll("[data-pane]").forEach((x) => (x.hidden = x.dataset.pane !== t));
@@ -1243,21 +1494,14 @@ async function chatDetail(id) {
   };
   document.querySelectorAll("[data-tab]").forEach((x) => (x.onclick = () => show(x.dataset.tab)));
   document.querySelectorAll("[data-next]").forEach((x) => (x.onclick = () => { show(x.dataset.next); scrollTo({ top: 0, behavior: "smooth" }); }));
-  show((quotes ?? []).length ? "quote" : "need");
+  show(accepted && !c.ready_at ? "build" : (quotes ?? []).length ? "quote" : "need");
+  if (accepted) buildPanel(c, quotes ?? []);
   if ((quotes ?? []).some((q) => q.status === "accepted") && $("#quote")) {
     const d = document.createElement("details"); d.className = "card";
     d.innerHTML = `<summary><b>Send another quote</b> <span class="small muted">(only if something changed)</span></summary>`;
     const f = $("#quote"); f.replaceWith(d); f.classList.remove("card"); f.style.marginTop = "12px"; d.append(f);
   }
-  const mr = $("#mark-ready");
-  if (mr) mr.onclick = () => busy(mr, "Saving…", async () => {
-    const { error } = await sb.from("chats").update({ ready_at: new Date().toISOString() }).eq("id", id);
-    if (error) throw new Error(/ready_at/.test(error.message) ? "Run update-7.sql in Supabase first." : error.message);
-    const q = (quotes ?? []).find((x) => x.status === "accepted");
-    await sb.from("messages").insert({ prospect_id: c.prospect_id, sender: "founder", sender_id: founderUser?.id,
-      body: `🎉 Your tool "${q?.title ?? "your tool"}" is ready. Open My tools to start using it.` });
-    await chatDetail(id);
-  }, $("#ready-err"));
+
   $("#del-chat").onclick = (e) => {
     if (!confirm("Delete this request, its transcript and any attached files? This can't be undone.")) return;
     busy(e.target, "Deleting…", async () => { await api("delete_chat", { chatId: id }); location.hash = "#chats"; });
@@ -1306,14 +1550,13 @@ async function tools() {
     <h2>Publish a tool</h2>
     ${unpublished.length ? `<form id="publish" class="card row">
         <select name="slug">${unpublished.map((s) => `<option value="${s.slug}">${esc(s.name)} (${s.slug})</option>`).join("")}</select>
-        <input name="stripe_price_id" placeholder="Stripe price id (price_…)">
         <input name="trial_days" type="number" value="14" min="1"><button>Publish</button></form>`
       : `<p class="muted small">Every tool in the Edge Function is published. Add a new one to the TOOLS list there.</p>`}`;
   const form = $("#publish");
   if (form) form.onsubmit = async (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(form)), s = all.find((x) => x.slug === f.slug);
-    const { error } = await sb.from("tools").insert({ slug: s.slug, name: s.name, description: s.description, stripe_price_id: f.stripe_price_id.trim() || null, trial_days: Number(f.trial_days) || 14 });
+    const { error } = await sb.from("tools").insert({ slug: s.slug, name: s.name, description: s.description, trial_days: Number(f.trial_days) || 14 });
     if (error) alert(error.message); else tools();
   };
 }
@@ -1321,14 +1564,14 @@ async function tools() {
 async function toolDetail(id, testProspect) {
   const { data: tool } = await sb.from("tools").select("*").eq("id", id).maybeSingle();
   if (!tool) return (main.innerHTML = notice("Tool not found."));
-  const spec = (await specs()).find((s) => s.slug === tool.slug);
+  const spec = tool.spec ? { ...tool.spec, slug: tool.slug, configFields: [] } : (await specs()).find((s) => s.slug === tool.slug);
   const { data: access } = await sb.from("tool_access").select("*, prospects(company_name, contact_email)").eq("tool_id", id);
   const { data: runs } = await sb.from("tool_runs").select("tool_access_id").gte("created_at", monthStart()).in("tool_access_id", (access ?? []).map((a) => a.id));
   const usesOf = (a) => (runs ?? []).filter((r) => r.tool_access_id === a.id).length;
   const has = new Set((access ?? []).map((a) => a.prospect_id));
   const { data: cands } = await sb.from("prospects").select("id, company_name, status").in("status", ["chat_started", "replied", "trial", "subscribed"]).order("company_name");
   main.innerHTML = `<h1>${esc(tool.name)}</h1>
-    <p class="muted">${esc(tool.description)} · <code>${esc(tool.slug)}</code> · ${tool.trial_days}-day trial · price ${tool.stripe_price_id ? esc(tool.stripe_price_id) : "<b>not set</b>"}</p>
+    <p class="muted">${esc(tool.description)} · <code>${esc(tool.slug)}</code> · ${tool.trial_days}-day trial · price comes from each customer's accepted quote</p>
     <h2>Start a trial</h2>
     <form id="grant" class="card row">
       <select name="prospectId" required>${(cands ?? []).filter((c) => !has.has(c.id)).map((c) => `<option value="${c.id}">${esc(c.company_name)} (${c.status})</option>`).join("")}</select>
@@ -1444,7 +1687,7 @@ async function clientRoute(user) {
     const a = (rows ?? []).find((r) => r.tools.slug === slug);
     if (!a) return (main.innerHTML = notice("Tool not found."));
     if (!active(a)) return (main.innerHTML = `<h1>${esc(a.tools.name)}</h1><p>Your trial has ended. <a href="app.html">Subscribe</a> to keep using it.</p>`);
-    const spec = (await specs()).find((s) => s.slug === slug);
+    const spec = a.tools.spec ? { ...a.tools.spec, slug } : (await specs()).find((s) => s.slug === slug);
     main.innerHTML = `<h1>${esc(a.tools.name)}</h1><p class="muted">${esc(a.tools.description)}</p><div id="runner"></div>`;
     return ToolRunner($("#runner"), spec);
   }
@@ -1458,12 +1701,16 @@ async function clientRoute(user) {
     sb.from("tool_runs").select("tool_access_id").gte("created_at", monthStart()),
   ]);
   const uses = (a) => (runs ?? []).filter((r) => r.tool_access_id === a.id).length;
+  // Same rule as the server: the accepted quote with the tool's name, otherwise the latest accepted one.
+  const accepted = (quotes ?? []).filter((q) => q.status === "accepted").sort((x, y) => String(y.responded_at).localeCompare(String(x.responded_at)));
+  const priceOf = (a) => { const q = accepted.find((x) => x.title.trim().toLowerCase() === a.tools.name.trim().toLowerCase()) ?? accepted[0]; return q && Number(q.monthly_price) > 0 ? `${money(q.monthly_price)}/month` : ""; };
   const savedMin = (rows ?? []).reduce((t, a) => t + uses(a) * (a.minutes_per_run || 0), 0);
   const monthName = new Date().toLocaleString(undefined, { month: "long" });
   const company = co?.company_name ?? "";
   const open = (quotes ?? []).filter((q) => q.status === "sent"), done = (quotes ?? []).filter((q) => q.status !== "sent");
   main.innerHTML = `${open.length ? `<h1>New quote${open.length > 1 ? "s" : ""} for you</h1>
-    ${open.map((q) => `${invoiceHTML(q, company)}<div class="right" style="margin:-4px 0 24px"><button class="ghost" data-print="${q.id}">Print / save PDF</button><button class="ghost" data-answer="no" data-id="${q.id}">Decline</button><button data-answer="yes" data-id="${q.id}">Accept &amp; subscribe</button></div>`).join("")}<div class="err small" id="qerr"></div>` : ""}
+    ${open.map((q) => `${invoiceHTML(q, company)}<div class="right" style="margin:-4px 0 24px"><button class="ghost" data-print="${q.id}">Print / save PDF</button><button class="ghost" data-answer="no" data-id="${q.id}">Decline</button><button data-answer="yes" data-id="${q.id}">Start free trial</button></div>
+      <p class="small muted" style="text-align:right;margin:-14px 0 24px">Free for ${esc(q.trial_days)} days, then ${money(q.monthly_price)} a month if you keep it${Number(q.setup_price) ? `, plus ${money(q.setup_price)} one-time setup` : ""}. Nothing is charged now.</p>`).join("")}<div class="err small" id="qerr"></div>` : ""}
     ${trackerHTML(reqs ?? [], quotes ?? [])}
     <h1>Your tools</h1>
     ${savedMin ? `<div class="card saved">${ART_DEFS}<span class="ico-tile">${icon("chart", 26)}</span><div><b>About ${hrs(savedMin)}</b><div class="small muted">saved in ${monthName} so far. This is an estimate: each use is counted, times the minutes one use saves you.</div></div></div>` : ""}
@@ -1475,7 +1722,7 @@ async function clientRoute(user) {
         ${uses(a) ? `<div class="small" style="margin-top:4px">Used ${uses(a)} time${uses(a) === 1 ? "" : "s"} in ${monthName}${a.minutes_per_run ? ` · about ${hrs(uses(a) * a.minutes_per_run)} saved (estimate)` : ""}</div>` : ""}</div>
       <div class="right" style="flex:0 0 auto">
         ${active(a) ? `<a href="#tool/${esc(a.tools.slug)}"><button>Open</button></a>` : ""}
-        ${a.status !== "subscribed" ? `<button class="ghost" data-pay="checkout" data-slug="${esc(a.tools.slug)}">It works — subscribe</button>`
+        ${a.status !== "subscribed" ? `<button class="ghost" data-pay="checkout" data-slug="${esc(a.tools.slug)}">${priceOf(a) ? `Keep it: ${priceOf(a)}` : "It works — subscribe"}</button>`
           : `<button class="ghost" data-pay="portal" data-slug="${esc(a.tools.slug)}">Billing</button>`}
       </div></div></div>`).join("") || `<div class="card"><b>No tools yet.</b><p class="muted small" style="margin:6px 0 0">Tell us what you'd like built and we'll set up your free trial. <a href="index.html#chat">Start the conversation</a></p></div>`}`;
   document.querySelectorAll("[data-pay]").forEach((b) => (b.onclick = () =>
@@ -1489,7 +1736,7 @@ async function clientRoute(user) {
       const { error } = await sb.rpc("respond_quote", { p_id: b.dataset.id, p_accept: yes });
       if (error) throw error;
       await clientRoute(user);
-      $("main").insertAdjacentHTML("afterbegin", notice(yes ? "Thanks! You accepted the quote. We'll set up your tool and start your free trial. You'll get a message here when it's ready." : "Got it, the quote was declined. Feel free to message us with any questions."));
+      $("main").insertAdjacentHTML("afterbegin", notice(yes ? "Thanks! Your free trial is on the way. We'll set up your tool and start your trial. You'll get a message here when it's ready." : "Got it, the quote was declined. Feel free to message us with any questions."));
     }, $("#qerr"));
   }));
 }
