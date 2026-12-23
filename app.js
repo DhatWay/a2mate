@@ -33,7 +33,7 @@ async function api(action, body = {}) {
   if (error) {
     let msg = error.message;
     try { msg = (await error.context.json()).error || msg; } catch {}
-    if (/failed to send a request/i.test(msg)) msg = "Can't reach the server right now. (Founder: check the \"api\" Edge Function is deployed and see Setup check on your dashboard.)";
+    if (/failed to send a request/i.test(msg)) msg = "Can't reach the server right now. Please try again in a minute.";
     throw new Error(msg);
   }
   return data;
@@ -50,10 +50,12 @@ async function me() {
 // One browser holds one sign-in. If another tab signs in as someone else (or signs out),
 // reload this page so it never shows one account's page with another account's data.
 let watching = false;
+let quietSignOut = false; // set while we sign out an account that doesn't belong on this page
 function watchAccount(userId) {
   if (watching) return;
   watching = true;
   sb.auth.onAuthStateChange((_event, session) => {
+    if (quietSignOut) return;
     if ((session?.user.id ?? null) !== userId) location.reload();
   });
 }
@@ -75,7 +77,7 @@ function renderNav(links, user) {
     <a href="index.html" class="brand"><img src="logo.png" alt="Ä2mate"></a>
     ${links.map(([href, label]) => `<a href="${href}">${label}</a>`).join("")}
     <button class="ghost small" id="install" hidden>Install app</button>
-    ${signedIn ? `<span class="small who-tag">${esc(user.email)} · ${user.role === "founder" ? "founder" : "customer"}</span><button class="ghost small" id="signout">Sign out</button>` : `<a href="app.html#signin">Sign in</a><a href="app.html#signup">Create account</a>`}`;
+    ${signedIn ? `<span class="small who-tag">${esc(user.email)}</span><button class="ghost small" id="signout">Sign out</button>` : (page === "console" ? "" : `<a href="app.html#signin">Sign in</a><a href="app.html#signup">Create account</a>`)}`;
   $("#install").hidden = !installEvent;
   $("#install").onclick = async () => { await installEvent.prompt(); installEvent = null; $("#install").hidden = true; };
   if (signedIn) $("#signout").onclick = async () => { await sb.auth.signOut(); location.href = "index.html"; };
@@ -133,7 +135,7 @@ function listenForMessages(role) {
 async function threadView(prospectId, role, userId, title) {
   const { data: rows, error } = await sb.from("messages").select("*").eq("prospect_id", prospectId).order("created_at").limit(500);
   if (error) throw error;
-  const bubble = (m) => `<div class="bubble ${(m.sender === "founder") === (role === "founder") ? "user" : "assistant"}">${esc(m.body)}<div class="meta">${m.sender === "founder" ? "Ä2mate" : "Customer"} · ${fmt(m.created_at)}</div></div>`;
+  const bubble = (m) => `<div class="bubble ${(m.sender === "founder") === (role === "founder") ? "user" : "assistant"}">${esc(m.body.replace("Customer login", "Password reset"))}<div class="meta">${m.sender === "founder" ? "Ä2mate" : "Customer"} · ${fmt(m.created_at)}</div></div>`;
   main.innerHTML = `${title}
     <div class="card"><div class="thread">${(rows ?? []).map(bubble).join("") || `<p class="muted small" data-empty>No messages yet. Say hello!</p>`}</div>
       <form style="display:grid;gap:8px;margin-top:10px"><textarea name="body" placeholder="Write a message…" maxlength="5000" style="min-height:80px" required></textarea>
@@ -188,7 +190,7 @@ async function inbox() {
 async function founderThread(prospectId, user) {
   const { data: p } = await sb.from("prospects").select("company_name, contact_email").eq("id", prospectId).maybeSingle();
   if (!p) return (main.innerHTML = notice("Customer not found."));
-  return threadView(prospectId, "founder", user.id, `<p class="small"><a href="#messages">← Messages</a> · <a href="#prospect/${prospectId}">Company details and Customer login (set a password)</a></p><h1>${esc(p.company_name)}</h1><p class="muted small">${esc(p.contact_email)}</p>`);
+  return threadView(prospectId, "founder", user.id, `<p class="small"><a href="#messages">← Messages</a> · <a href="#prospect/${prospectId}">Company details and password reset</a></p><h1>${esc(p.company_name)}</h1><p class="muted small">${esc(p.contact_email)}</p>`);
 }
 
 // Founder: paste emails to add customers before they sign up.
@@ -310,7 +312,7 @@ function ChatBox(el, token, who) {
         <div class="err small"></div>
         <input type="file" multiple hidden accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.ppt,.pptx">
         <div class="small muted" data-hint>After your first message you can attach screenshots, sample documents or spreadsheets.</div>
-        <div class="right"><button type="button" class="ghost" data-attach hidden>Attach files</button><button type="submit">Send</button><button type="button" class="ghost" data-done hidden>Send to founder</button></div>
+        <div class="right"><button type="button" class="ghost" data-attach hidden>Attach files</button><button type="submit">Send</button><button type="button" class="ghost" data-done hidden>Send request</button></div>
       </form>
     </div>`;
   const log = $(".chat-log", el), form = $("form", el), err = $(".err", el), done = $("[data-done]", el);
@@ -327,7 +329,7 @@ function ChatBox(el, token, who) {
       add("user", `📎 ${file.name}`);
     }
     picker.value = "";
-    add("assistant", "Got your file. Add a note about what it shows, or press Send to founder when you're done.");
+    add("assistant", "Got your file. Add a note about what it shows, or press Send request when you're done.");
   }, err);
   const add = (role, text) => { log.insertAdjacentHTML("beforeend", `<div class="bubble ${role}">${esc(text)}</div>`); log.scrollTop = log.scrollHeight; };
   form.onsubmit = (e) => {
@@ -348,7 +350,7 @@ function ChatBox(el, token, who) {
   };
   done.onclick = () => busy(done, "Sending…", async () => {
     await api("chat_complete", { chatId });
-    el.innerHTML = `<div class="card">Thanks — your request was sent to the founder. You'll hear back by email.</div>`;
+    el.innerHTML = `<div class="card">Thanks — your request was sent to the Ä2mate team. We'll reply in your Messages.</div>`;
   }, err);
 }
 
@@ -384,7 +386,7 @@ function ToolRunner(el, spec, prospectId) {
 // =====================================================================
 async function home() {
   const user = await me();
-  renderNav(user?.role === "client" ? [["app.html#", "My tools"]] : user ? [["console.html", "Dashboard"]] : [], user);
+  renderNav(user?.role === "client" ? [["app.html#", "My tools"]] : [], user?.role === "client" ? user : null);
   const token = new URLSearchParams(location.search).get("p");
   // A signed-in customer's request is linked to the company in their profile.
   let who = null;
@@ -435,13 +437,10 @@ const specs = async () => (SPECS ??= await api("specs"));
 async function consolePage() {
   const user = await me();
   if (!user) return loginView("founder");
-  if (user.role !== "founder") {
-    renderNav([], user);
-    main.innerHTML = `<div class="card center"><h1>Founder dashboard</h1>
-      <p><b>${esc(user.email)}</b> is a customer account, so it can't open the dashboard. Sign out here and sign in with your founder email.</p>
-      <button id="switch">Sign out</button></div>`;
-    $("#switch").onclick = async () => { await sb.auth.signOut(); location.reload(); };
-    return;
+  if (user.role !== "founder") { // nothing here for other accounts: sign them out quietly
+    quietSignOut = true;
+    await sb.auth.signOut();
+    return loginView("founder", "Wrong email or password.");
   }
   renderNav([["#overview", "Overview"], ["#prospects", "Prospects"], ["#outreach", "Outreach"], ["#chats", "Requests"], ["#messages", `Messages<span class="badge" data-unread></span>`], ["#tools", "Tools"]], user);
   founderUser = user;
@@ -633,11 +632,11 @@ async function prospectDetail(id) {
     <h2>Emails (${emails?.length ?? 0})</h2>
     ${(emails ?? []).map((m) => `<details class="card"><summary>${pill(m.status)} <b>${esc(m.subject)}</b> <span class="small muted">· ${m.step ? `follow-up ${m.step}` : "first email"} · ${fmt(m.sent_at)}</span></summary>
       ${m.error ? `<p class="err small">${esc(m.error)}</p>` : ""}<div class="small" style="white-space:pre-wrap;margin-top:10px">${esc(m.body)}</div></details>`).join("") || `<p class="muted small">No emails yet.</p>`}
-    <h2>Customer login</h2>
+    <h2>Password reset</h2>
     <form id="temp-pw" class="card" style="display:grid;gap:10px">
-      <span class="small muted">${account ? `Account: <b>${esc(account.email)}</b>. Give them a temporary password if they're locked out (no email is sent). They can change it on their Profile page.` : p.contact_email ? `No account yet. Create one for <b>${esc(p.contact_email)}</b> with a temporary password, then tell them to sign in at app.html. No email is sent.` : "Add an email address above first."}</span>
+      <span class="small muted">${account ? `For <b>${esc(account.email)}</b>. If they're locked out, set a new password here and send it to them (no email is sent).` : p.contact_email ? `They haven't signed up yet. You can set up a password for <b>${esc(p.contact_email)}</b> and send it to them (no email is sent).` : "Add an email address above first."}</span>
       ${account || p.contact_email ? `<div class="row"><input name="password" type="text" minlength="8" placeholder="Temporary password (8+ characters)" autocomplete="off" required>
-        <button type="button" class="ghost" data-gen style="flex:0 0 auto">Make one</button><button type="submit" style="flex:0 0 auto">${account ? "Set password" : "Create login"}</button></div>` : ""}
+        <button type="button" class="ghost" data-gen style="flex:0 0 auto">Make one</button><button type="submit" style="flex:0 0 auto">${account ? "Set password" : "Set up password"}</button></div>` : ""}
       <div class="small" data-out></div></form>
     <h2>Messages</h2>${account ? `<a class="card" style="display:block" href="#messages/${id}">Open conversation with ${esc(account.full_name || account.email)} →</a>` : `<p class="muted small">Messages open once they create their profile${p.contact_email ? ` with ${esc(p.contact_email)}` : ""}.</p>`}
     <h2>Requests</h2>
@@ -657,7 +656,7 @@ async function prospectDetail(id) {
       busy($("[type=submit]", tp), "Saving…", async () => {
         const r = await api("set_password", { prospectId: id, password: pw });
         out.className = "small";
-        out.innerHTML = `✓ ${r.created ? "Login created" : "Password set"}. Send them: sign in at <b>${esc(location.origin + location.pathname.replace(/console\.html$/, "app.html"))}</b> with <b>${esc(r.email)}</b> and password <b>${esc(pw)}</b>, then change it on their Profile page.`;
+        out.innerHTML = `✓ Password ${r.created ? "set up" : "set"}. Send them their new password: <b>${esc(pw)}</b> (for ${esc(r.email)}). They can change it later on their Profile page.`;
         if (r.created) setTimeout(() => prospectDetail(id), 4000);
       }, out);
     };
@@ -719,7 +718,7 @@ async function chats() {
     .order("created_at", { ascending: false }).limit(200);
   if (error) throw error;
   main.innerHTML = `<h1>Requests</h1>
-    <p class="muted small">Every chat from a customer or visitor. "Sent" means they pressed Send to founder and a build brief is ready.</p>
+    <p class="muted small">Every chat from a customer or visitor. "Sent" means they pressed Send request and a build brief is ready.</p>
     ${(data ?? []).map((c) => {
       const preview = c.summary || (c.transcript ?? []).find((t) => t.role === "user")?.content || "";
       return `<a class="card" href="#chat/${c.id}" style="display:block;color:inherit">
@@ -794,7 +793,7 @@ function wirePricing(chatId) {
 
 // ---------- AI recommendation (made by Gemini when the customer presses Send) ----------
 function recPanel(r) {
-  if (!r) return `<p class="small muted" style="margin:0">No recommendation yet. It is made automatically when the customer presses Send to founder, or press the button.</p>`;
+  if (!r) return `<p class="small muted" style="margin:0">No recommendation yet. It is made automatically when the customer presses Send request, or press the button.</p>`;
   if (r.error) return `<p class="err" style="margin:0">${esc(r.error)}</p>`;
   const usd = (n) => `$${Math.round(Number(n) || 0).toLocaleString()}`;
   const li = (a) => (a ?? []).map((x) => `<li>${esc(x)}</li>`).join("");
@@ -928,7 +927,7 @@ async function chatDetail(id) {
     <h1>${esc(p.company_name ?? "Chat")}</h1>
     ${(c.transcript ?? []).some((t) => t.role === "error") ? `<div class="notice" style="border-left-color:#dc2626"><b>Gemini didn't answer in this chat.</b> The reason is shown in red in the transcript below. Check <a href="#overview">Setup check</a> on your Overview.</div>` : ""}
     <p class="muted small">${esc(p.contact_email)} ${p.website ? `· <a href="${esc(p.website)}" target="_blank" rel="noopener">${esc(p.website)}</a>` : ""}</p>
-    <h2>Build brief</h2><div class="card" style="white-space:pre-wrap">${esc(c.summary || "Not sent yet — the customer hasn't pressed Send to founder.")}</div>
+    <h2>Build brief</h2><div class="card" style="white-space:pre-wrap">${esc(c.summary || "Not sent yet — the customer hasn't pressed Send request.")}</div>
     <p class="small">Next: add the tool to the Edge Function, publish it on <a href="#tools">Tools</a>, then start a trial for this company.</p>
     <h2>AI recommendation <span class="small muted" style="font-weight:600">only you see this</span></h2>
     <div class="card"><div id="rec">${recPanel(c.recommendation)}</div>
@@ -1033,13 +1032,10 @@ async function toolDetail(id, testProspect) {
 async function appPage() {
   const user = await me();
   if (!user) return loginView();
-  if (user.role === "founder") {
-    renderNav([["console.html", "Dashboard"]], user);
-    main.innerHTML = `<div class="card center"><h1>Customer area</h1>
-      <p>You're signed in here with your founder account. Your dashboard is separate: <a href="console.html">open the founder dashboard</a>.
-      To test as a customer, sign out here and sign in with a customer email.</p><button id="switch">Sign out</button></div>`;
-    $("#switch").onclick = async () => { await sb.auth.signOut(); location.reload(); };
-    return;
+  if (user.role === "founder") { // customer pages never show anything for the founder account
+    quietSignOut = true;
+    await sb.auth.signOut();
+    return loginView("signin", "Wrong email or password.");
   }
   renderNav([["app.html#", "My tools"], ["app.html#messages", `Messages<span class="badge" data-unread></span>`], ["index.html#chat", "Request a tool"], ["app.html#profile", "Profile"]], user);
   // New customers create their profile (name + company) before anything else.
@@ -1150,12 +1146,12 @@ async function clientRoute(user) {
   }));
 }
 
-function loginView(mode = location.hash === "#signup" ? "signup" : "signin") {
+function loginView(mode = location.hash === "#signup" ? "signup" : "signin", startError = "") {
   renderNav([], null);
   const signup = mode === "signup", founder = mode === "founder";
   const back = location.origin + location.pathname;
   main.innerHTML = `<div class="card center">
-    <h1>${signup ? "Create your account" : founder ? "Founder sign-in" : "Sign in"}</h1>
+    <h1>${signup ? "Create your account" : "Sign in"}</h1>
     ${authError ? `<div class="notice" style="border-left-color:#dc2626;text-align:left">That email link didn't work (${esc(authError)}). Email apps sometimes open links before you do, which uses them up. Tap <b>Forgot password?</b> again and type the <b>code</b> from the new email, or ask us for a temporary password.</div>` : ""}
     <form style="display:grid;gap:10px">
       ${signup ? `<input name="company" placeholder="Company name" autocomplete="organization" required>` : ""}
@@ -1166,10 +1162,11 @@ function loginView(mode = location.hash === "#signup" ? "signup" : "signin") {
       <div class="err small"></div>
       ${signup ? "" : `<a href="#" class="small" data-forgot>Forgot password?</a>`}
     </form>
-    <p class="small" style="margin:14px 0 0">${founder ? `Customer? <a href="app.html">Sign in here</a>` : signup ? `Already have an account? <a href="#signin" data-mode="signin">Sign in</a>` : `New here? <a href="#signup" data-mode="signup">Create an account</a>`}</p></div>`;
+    <p class="small" style="margin:14px 0 0">${founder ? "" : signup ? `Already have an account? <a href="#signin" data-mode="signin">Sign in</a>` : `New here? <a href="#signup" data-mode="signup">Create an account</a>`}</p></div>`;
   const modeLink = $("[data-mode]", main);
   if (modeLink) modeLink.onclick = (e) => { e.preventDefault(); loginView(e.target.dataset.mode); };
   const form = $("form", main), err = $(".err", form);
+  if (startError) err.textContent = startError;
   const email = () => form.email.value.trim();
   // After an email goes out: type the code from the email here (no link tapping needed), or use the link.
   const sent = (what, type) => {
