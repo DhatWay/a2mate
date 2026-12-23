@@ -517,7 +517,7 @@ async function consolePage() {
     await sb.auth.signOut({ scope: "local" });
     return loginView("founder", "Wrong email or password.");
   }
-  renderNav([["#overview", "Home"], ["#chats", "Requests"], ["#prospects", "Customers"], ["#messages", `Messages<span class="badge" data-unread></span>`], ["#tools", "Tools"], ["#settings", "Settings"]], user);
+  renderNav([["#overview", "Home"], ["#chats", "Requests"], ["#prospects", "Customers"], ["#outreach", "Outreach"], ["#messages", `Messages<span class="badge" data-unread></span>`], ["#tools", "Tools"], ["#settings", "Settings"]], user);
   founderUser = user;
   window.onhashchange = route;
   listenForMessages("founder");
@@ -563,8 +563,7 @@ async function overview() {
 
 async function settings() {
   main.innerHTML = `<h1>Settings</h1>
-    <h2>Setup check</h2><div class="card" id="health"><span class="muted small">Checking your server…</span></div>
-    <h2>Outreach (on hold)</h2><div class="card small">Built-in cold email is paused while you use Apollo. The old <a href="#outreach">outreach log</a> is still here if you need it.</div>`;
+    <h2>Setup check</h2><div class="card" id="health"><span class="muted small">Checking your server…</span></div>`;
   try {
     const h = await api("health");
     if (!h.version) {
@@ -786,24 +785,93 @@ async function prospectDetail(id) {
 }
 
 async function outreach() {
-  const { data: emails, error } = await sb.from("outreach_emails").select("*, prospects(company_name)").order("sent_at", { ascending: false }).limit(300);
-  if (error) throw error;
+  const [{ data: ap, error: apErr }, { data: queue }, { data: runs }, { data: emails }] = await Promise.all([
+    sb.from("autopilot").select("*").eq("id", 1).maybeSingle(),
+    sb.from("outreach_queue").select("*, prospects(company_name, contact_email, industry)").eq("status", "queued").order("created_at").limit(100),
+    sb.from("scout_runs").select("*").order("created_at", { ascending: false }).limit(8),
+    sb.from("outreach_emails").select("*, prospects(company_name)").order("sent_at", { ascending: false }).limit(200),
+  ]);
+  if (apErr || !ap) {
+    main.innerHTML = `<h1>Outreach</h1>${notice('To turn on the autopilot, run <b>update-8.sql</b> in Supabase → SQL Editor, then open this page again.')}`;
+    return;
+  }
+  let st = { problems: [], sent_today: 0 };
+  try { st = await api("autopilot"); } catch { /* server not updated yet */ }
+  const next = INDUSTRIES[ap.next_index % INDUSTRIES.length][0];
+  const r = ap.last_result ?? {};
+  const canSend = !st.problems?.length;
   main.innerHTML = `<h1>Outreach</h1><div id="msg"></div>
-    <div class="card row" style="align-items:center">
-      <span class="muted small" style="flex:1">Follow-ups go to prospects who haven't replied after a few days, up to 2 per company. Send the due ones now, or let the daily schedule do it.</span>
-      <button id="fu">Send due follow-ups now</button>
+    <div class="card auto">
+      <div class="auto-head">
+        <div><b style="font-size:20px">Autopilot</b> ${ap.enabled ? `<span class="pill subscribed">on</span>` : `<span class="pill expired">paused</span>`}
+          <div class="small muted">Every 3 hours it moves to the next of your 20 industries, finds new companies and writes their first email. Nothing to select.</div></div>
+        <label class="switch"><input type="checkbox" id="ap-on" ${ap.enabled ? "checked" : ""}><span></span></label>
+      </div>
+      <div class="stats" style="margin-top:14px">
+        <div class="card"><span class="small muted">next industry</span><b style="font-size:18px;line-height:1.2">${esc(next)}</b></div>
+        <div class="card"><span class="small muted">emails waiting</span><b>${(queue ?? []).length}</b></div>
+        <div class="card"><span class="small muted">sent today</span><b>${st.sent_today ?? 0}<span class="small muted" style="font-size:14px"> / ${ap.daily_cap}</span></b></div>
+      </div>
+      <p class="small" style="margin:12px 0 0">${ap.last_run ? `<b>Last run</b> ${fmt(ap.last_run)}: ${r.error ? `<span class="err">${esc(niceErr(r.error))}</span>` : `${esc(r.industry ?? "")}: found ${r.found ?? 0} new compan${r.found === 1 ? "y" : "ies"}, wrote ${r.drafted ?? 0} email${r.drafted === 1 ? "" : "s"}, sent ${r.sent ?? 0}.`}
+        ${r.scout_error ? `<br><span class="err">Search: ${esc(r.scout_error)}</span>` : ""}${r.draft_error ? `<br><span class="err">Writing: ${esc(niceErr(r.draft_error))}</span>` : ""}${r.send_error ? `<br><span class="err">Sending: ${esc(r.send_error)}</span>` : ""}${r.replies ? `<br>Found ${r.replies} new repl${r.replies === 1 ? "y" : "ies"} in your inbox. They won't get any more emails.` : ""}${r.inbox_error ? `<br><span class="err">${esc(r.inbox_error)}</span>` : ""}`
+        : `<span class="muted">It hasn't run yet. The first run starts within 3 hours, or press Run now.</span>`}</p>
+      <div class="right" style="margin-top:10px"><button class="ghost" id="ap-run">Run now</button></div>
     </div>
-    <table><thead><tr><th>Sent</th><th>Company</th><th>Email</th><th>Subject</th><th>Status</th></tr></thead><tbody>
+
+    <div class="card">
+      <div class="auto-head">
+        <div><b>Sending</b> ${ap.sending && canSend ? `<span class="pill subscribed">on</span>` : `<span class="pill expired">off</span>`}
+          <div class="small muted">${canSend ? "When on, queued emails go out one at a time from your mailbox, up to your daily limit. Before each send it checks your inbox: anyone who wrote back, or tapped the opt-out link, is never emailed again. If the inbox can't be read, no follow-ups go out that time."
+            : `Emails wait in the queue until a sender is set up. Missing: ${st.problems.map(esc).join(", ")}.`}</div></div>
+        <label class="switch"><input type="checkbox" id="ap-send" ${ap.sending ? "checked" : ""} ${canSend ? "" : "disabled"}><span></span></label>
+      </div>
+      <form id="ap-form" class="row" style="margin-top:14px;align-items:end">
+        <label style="display:grid;gap:4px;flex:2"><span class="small muted">Where to look</span><input name="location" value="${esc(ap.location)}" placeholder="e.g. Texas, or United States"></label>
+        <label style="display:grid;gap:4px;flex:1"><span class="small muted">Emails per day (start with 10)</span><input name="daily_cap" type="number" min="0" max="200" value="${esc(ap.daily_cap)}"></label>
+        <button class="ghost">Save</button>
+      </form>
+    </div>
+
+    <h2>Waiting to send (${(queue ?? []).length})</h2>
+    ${(queue ?? []).map((q) => `<div class="card" style="padding:14px 18px"><div class="row" style="justify-content:space-between;align-items:center;gap:10px">
+        <div style="flex:3"><a href="#prospect/${q.prospect_id}"><b>${esc(q.prospects?.company_name ?? "")}</b></a> <span class="small muted">${esc(q.prospects?.contact_email ?? "")} · ${esc(q.prospects?.industry ?? "")}</span>
+          <details><summary class="small">${esc(q.subject)}</summary><div class="small" style="white-space:pre-wrap;margin-top:8px">${esc(q.body)}</div></details></div>
+        <button class="ghost small" data-skip="${q.id}" style="flex:0 0 auto">Don't send</button></div></div>`).join("") || `<p class="muted small">Nothing waiting. New emails appear here after each run.</p>`}
+
+    <h2>Recent searches</h2>
+    <table><thead><tr><th>When</th><th>Industry</th><th>Looked at</th><th>New companies</th></tr></thead><tbody>
+    ${(runs ?? []).map((x) => `<tr><td class="small">${fmt(x.created_at)}</td><td>${esc(x.industry)}</td><td>${x.found}</td><td>${x.added}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No searches yet.</td></tr>`}</tbody></table>
+
+    <h2>Sent emails</h2>
+    <table><thead><tr><th>Sent</th><th>Company</th><th>Type</th><th>Subject</th><th>Status</th></tr></thead><tbody>
     ${(emails ?? []).map((m) => `<tr>
       <td class="small" style="white-space:nowrap">${fmt(m.sent_at)}</td>
       <td><a href="#prospect/${m.prospect_id}">${esc(m.prospects?.company_name ?? "—")}</a></td>
       <td class="small">${m.step ? `Follow-up ${m.step}` : "First"}</td>
       <td><details><summary>${esc(m.subject)}</summary><div class="small" style="white-space:pre-wrap;margin-top:8px">${esc(m.body)}</div></details>${m.error ? `<div class="err small">${esc(m.error)}</div>` : ""}</td>
-      <td>${pill(m.status)}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">No emails yet.</td></tr>`}</tbody></table>`;
-  $("#fu").onclick = (e) => busy(e.target, "Sending…", async () => {
-    const r = await api("followups");
-    await outreach(); $("#msg").innerHTML = notice(`Sent ${r.sent} follow-ups.`);
-  }, null);
+      <td>${pill(m.status)}</td></tr>`).join("") || `<tr><td colspan="5" class="muted">No emails sent yet.</td></tr>`}</tbody></table>`;
+
+  const save = async (vals) => { const { error } = await sb.from("autopilot").update(vals).eq("id", 1); if (error) alert(error.message); await outreach(); };
+  $("#ap-on").onchange = (e) => save({ enabled: e.target.checked });
+  $("#ap-send").onchange = (e) => {
+    if (e.target.checked && !confirm(`Start sending real emails, up to ${ap.daily_cap} a day? You can turn it off any time.`)) { e.target.checked = false; return; }
+    save({ sending: e.target.checked });
+  };
+  $("#ap-form").onsubmit = (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); save({ location: f.location.trim() || "United States", daily_cap: Math.min(200, Math.max(0, Number(f.daily_cap) || 0)) }); };
+  document.querySelectorAll("[data-skip]").forEach((b) => (b.onclick = async () => {
+    await sb.from("outreach_queue").update({ status: "skipped" }).eq("id", b.dataset.skip);
+    b.closest(".card").remove();
+  }));
+  $("#ap-run").onclick = (e) => busy(e.target, "Running… (about a minute)", async () => {
+    const before = ap.last_run;
+    await api("autopilot_run");
+    for (let i = 0; i < 30; i++) {
+      await new Promise((res) => setTimeout(res, 5000));
+      const { data } = await sb.from("autopilot").select("last_run").eq("id", 1).maybeSingle();
+      if (data?.last_run && data.last_run !== before) break;
+    }
+    await outreach();
+  }, $("#msg"));
 }
 
 async function chats() {
@@ -1018,6 +1086,12 @@ function wireRec(chatId, onRec = () => {}, prev = null) {
   .saved{display:flex;align-items:center;gap:16px}.saved b{font-size:34px;line-height:1}
   .answers dl{display:grid;grid-template-columns:max-content 1fr;gap:6px 16px;margin:0;font-size:14px}.answers dt{color:#6b7190;font-weight:600}.answers dd{margin:0}
   .pick{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+  .auto-head{display:flex;justify-content:space-between;align-items:center;gap:16px}
+  .switch{position:relative;display:inline-block;width:56px;height:32px;flex:none}.switch input{opacity:0;width:0;height:0}
+  .switch span{position:absolute;inset:0;border-radius:999px;background:#d7dbe7;transition:.2s;cursor:pointer}
+  .switch span::before{content:"";position:absolute;width:24px;height:24px;left:4px;top:4px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.2);transition:.2s}
+  .switch input:checked+span{background:linear-gradient(90deg,#2eedee,#8d3ce4)}.switch input:checked+span::before{transform:translateX(24px)}
+  .switch input:disabled+span{opacity:.45;cursor:not-allowed}
   .tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
   .tabs button{background:#fff;color:var(--ink,#151937);border:1px solid var(--line);box-shadow:var(--shadow-sm)}
   .tabs button.on{background:var(--grad);color:#fff;border-color:transparent}
