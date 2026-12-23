@@ -2,6 +2,10 @@
 // 1) Put your Supabase project URL and anon (public) key below.
 const SUPABASE_URL = "https://reukdoxtagehqyjoosur.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_pRnokhU182kIuuYvoWR9Dg_Pu--NbfL";
+// Ä2mate — app.js (all pages). Plain JavaScript, no build step.
+// 1) Put your Supabase project URL and anon (public) key below.
+const SUPABASE_URL = "https://YOUR-PROJECT.supabase.co";
+const SUPABASE_ANON_KEY = "YOUR-SUPABASE-ANON-KEY";
 
 const page = document.body.dataset.page;
 // The founder dashboard and the customer pages keep separate sign-ins, so you can be
@@ -647,95 +651,189 @@ async function overview() {
 // Secret values stay in Supabase; this only asks the server whether each one is set.
 // =====================================================================
 const SERVER_VERSION = "gemini-13";
+// Progress (where you are, ticks, your domain and Zoho address) is saved in the database so it
+// survives the move to your own domain. Secret values are never typed here: only into Supabase.
+let LP = null;
+async function loadProgress() {
+  const { data, error } = await sb.from("autopilot").select("launch").eq("id", 1).maybeSingle();
+  LP = !error && data ? { ...(data.launch ?? {}), _db: true } : { ...JSON.parse(localStorage.getItem("a2mate-launch") || "{}"), _db: false };
+  LP.ticks ??= {}; LP.pos ??= 0; LP.sub ??= 0;
+  return LP;
+}
+async function saveProgress() {
+  const { _db, ...v } = LP;
+  localStorage.setItem("a2mate-launch", JSON.stringify(v));
+  if (_db) await sb.from("autopilot").update({ launch: v }).eq("id", 1);
+}
+
 async function launchState() {
+  if (!LP) await loadProgress();
   let h = null; try { h = await api("health"); } catch { /* server unreachable */ }
   const k = h?.keys ?? {};
   const has = async (table, col = "id") => !(await sb.from(table).select(col).limit(1)).error;
-  const [q, ap, spec, ready, subs, firstSent] = await Promise.all([
-    has("quotes"), sb.from("autopilot").select("*").eq("id", 1).maybeSingle(), has("tools", "spec"), has("chats", "ready_at"),
+  const [q, ap, spec, ready, launchCol, subs, firstSent] = await Promise.all([
+    has("quotes"), sb.from("autopilot").select("*").eq("id", 1).maybeSingle(), has("tools", "spec"), has("chats", "ready_at"), has("autopilot", "launch"),
     sb.from("subscriptions").select("id", { count: "exact", head: true }),
     sb.from("outreach_emails").select("sent_at").eq("status", "sent").order("sent_at").limit(1).maybeSingle(),
   ]);
-  const a = ap.data;
-  const manual = JSON.parse(localStorage.getItem("a2mate-launch") || "{}");
+  const a = ap.data, t = LP.ticks;
+  const ref = (SUPABASE_URL.match(/https:\/\/([^.]+)\.supabase\.co/) || [])[1] || "YOUR-PROJECT";
+  const SB = `https://supabase.com/dashboard/project/${ref}`;
+  const domain = (LP.domain || "").trim(), D = domain || "yourdomain.com", email = (LP.email || "").trim(), E = email || `you@${D}`;
   const ownDomain = !/github\.io$/.test(location.hostname) && !/localhost|127\.0\.0\.1/.test(location.hostname);
   const warmDays = firstSent.data ? Math.floor((Date.now() - new Date(firstSent.data.sent_at)) / 86400000) : 0;
   const legalDone = !Object.values(LEGAL).some((v) => v.startsWith("["));
-  const sb_ = `<a href="https://supabase.com/dashboard" target="_blank" rel="noopener">Supabase</a>`;
-  const secret = (name, what) => `<li>${sb_} → your project → <b>Edge Functions</b> → <b>Secrets</b> → <b>Add new secret</b>. Name: <code>${name}</code>, value: ${what}. Save.</li>`;
+  const hook = `${SUPABASE_URL.replace(/\/$/, "")}/functions/v1/api`;
+  // One helper per kind of action. Each action = one small thing to do on one page.
+  const secretStep = (name, value, valueNote) => ({ t: `Tap <b>Add new secret</b>. Name: <b>${name}</b>. Value: ${valueNote}. Then <b>Save</b>.`, url: `${SB}/functions/secrets`, label: "Open Supabase secrets", copy: [["Name", name], ...(value ? [["Value", value]] : [])] });
   const items = [
-    { id: "db", title: "Update your database", auto: q && !!a && spec && ready, when: "Now (free)",
-      steps: `<ol><li>Open ${sb_} → your project → <b>SQL Editor</b> → <b>New query</b>.</li><li>Paste all of <b>update-7.sql</b> → <b>Run</b>. Then the same with <b>update-8.sql</b>, then <b>update-9.sql</b>. Each is safe to run again.</li><li>Come back here and refresh.</li></ol>` },
-    { id: "server", title: "Update the server code", auto: h?.version === SERVER_VERSION, when: "Now (free)",
-      note: h ? `Live version: ${esc(h.version ?? "old")}` : "Can't reach the server.",
-      steps: `<ol><li>${sb_} → <b>Edge Functions</b> → <b>api</b> → <b>Code</b>.</li><li>Select everything, delete it, paste the newest <b>edge-function-api.ts</b> → <b>Deploy</b>.</li><li>Refresh this page. It should say ${SERVER_VERSION}.</li></ol>` },
-    { id: "schedule", title: "Connect the outreach autopilot", auto: !!a?.fn_url && !!a?.last_run, when: "Now (free)",
-      note: a?.fn_url && !a?.last_run ? "Connected. Waiting for the first run (within 3 hours), or press Run now on Outreach." : "",
-      steps: `<ol><li>Open <a href="#outreach">Outreach</a> once. That connects the schedule.</li><li>Optional: press <b>Run now</b> to see it work. Emails wait in the queue; nothing is sent yet.</li></ol>` },
-    { id: "stripe", title: "Stripe in test mode", auto: !!(k.STRIPE_SECRET_KEY && k.STRIPE_WEBHOOK_SECRET), when: "Now (free)",
-      steps: `<ol><li>Sign up at <a href="https://dashboard.stripe.com/register" target="_blank" rel="noopener">stripe.com</a>. Keep <b>Test mode</b> on (top right).</li>
-        <li>Stripe → <b>Developers</b> → <b>API keys</b> → copy the <b>Secret key</b> (starts with <code>sk_test_</code>).</li>${secret("STRIPE_SECRET_KEY", "the key you copied")}
-        <li>Stripe → <b>Developers</b> → <b>Webhooks</b> → <b>Add endpoint</b>. URL (copy exactly): <code>${esc(SUPABASE_URL.replace(/\/$/, ""))}/functions/v1/api</code>. Events: <code>checkout.session.completed</code>, <code>customer.subscription.updated</code>, <code>customer.subscription.deleted</code>.</li>
-        <li>Open the new endpoint → <b>Signing secret</b> → <b>Reveal</b> → copy (starts with <code>whsec_</code>).</li>${secret("STRIPE_WEBHOOK_SECRET", "the signing secret")}
-        <li>Stripe → <b>Settings</b> → <b>Billing</b> → <b>Customer portal</b> → <b>Activate</b>.</li></ol>` },
-    { id: "testpay", title: "Try a test payment", auto: (subs.count ?? 0) > 0, when: "Now (free)",
-      steps: `<ol><li>Sign in as your test customer (your second Gmail) in another browser tab.</li><li>On a tool in <b>My tools</b>, tap <b>Keep it</b>.</li><li>Pay with card <code>4242 4242 4242 4242</code>, any future date, any 3-digit code.</li><li>The tool should show <b>Subscribed</b>. This box ticks itself.</li></ol>` },
-    { id: "domain", title: "Buy your domain", manual: true, when: "2–3 weeks before launch (~$10/year)",
-      steps: `<ol><li>Go to <a href="https://domains.cloudflare.com" target="_blank" rel="noopener">domains.cloudflare.com</a> and search for your name (e.g. geta2mate.com).</li><li>Buy it. Cloudflare charges cost price, no markup.</li><li>Tick this box.</li></ol>` },
-    { id: "connect", title: "Point the domain at your site", auto: ownDomain && h?.app_url === location.origin, when: "Right after buying",
-      note: ownDomain && h?.app_url !== location.origin ? `Site is on your domain, but APP_URL is still ${esc(h?.app_url || "empty")}.` : "",
-      steps: `<ol><li>Cloudflare → your domain → <b>DNS</b> → <b>Add record</b>: type <b>CNAME</b>, name <code>www</code>, target <code>dhatway.github.io</code>, proxy <b>off</b> (grey cloud).</li>
-        <li>Add four <b>A</b> records, name <code>@</code>: <code>185.199.108.153</code>, <code>185.199.109.153</code>, <code>185.199.110.153</code>, <code>185.199.111.153</code> (proxy off).</li>
-        <li>GitHub → repo <b>a2mate</b> → <b>Settings</b> → <b>Pages</b> → <b>Custom domain</b> → type your domain → <b>Save</b>. When it's green, tick <b>Enforce HTTPS</b>.</li>
-        ${secret("APP_URL", "<code>https://yourdomain.com</code> (no slash at the end). Edit the existing one")}
-        <li>Open your dashboard at the new address and sign in again (sign-ins are kept per address). This box ticks itself there.</li></ol>` },
-    { id: "authurl", title: "Tell Supabase sign-in about the new address", manual: true, when: "Same day",
-      steps: `<ol><li>${sb_} → <b>Authentication</b> → <b>URL Configuration</b>.</li><li><b>Site URL</b>: <code>https://yourdomain.com</code>.</li><li><b>Redirect URLs</b> → <b>Add URL</b>: <code>https://yourdomain.com/**</code>. Keep the old github.io one for now.</li><li>Tick this box.</li></ol>` },
-    { id: "zoho", title: "Set up your Zoho mailbox", auto: !!(k.SMTP_HOST && k.SMTP_USER && k.SMTP_PASS && k.EMAIL_FROM), when: "Right after the domain (~$1/month)",
-      steps: `<ol><li>Sign up for <a href="https://www.zoho.com/mail/zohomail-pricing.html" target="_blank" rel="noopener">Zoho Mail Lite</a> with your domain. Follow Zoho's steps to add its DNS records in Cloudflare (MX, SPF, DKIM). Zoho checks them for you.</li>
-        <li>Zoho → <b>Settings</b> → <b>Mail Accounts</b> → <b>IMAP Access</b> → turn on.</li>
-        <li>Zoho → <b>My Account</b> → <b>Security</b> → <b>App Passwords</b> → generate one called "Ä2mate". Copy it.</li>
-        ${secret("SMTP_HOST", "<code>smtp.zoho.com</code>")}${secret("SMTP_USER", "your Zoho address")}${secret("SMTP_PASS", "the app password")}${secret("EMAIL_FROM", "<code>Your Name &lt;you@yourdomain.com&gt;</code>")}</ol>` },
-    { id: "address", title: "Your name and mailing address", auto: !!(k.FOUNDER_NAME && k.POSTAL_ADDRESS), when: "With the mailbox",
-      steps: `<ol><li>The law (CAN-SPAM) requires a real mailing address in every cold email. A PO box or a virtual mailbox address is fine.</li>${secret("FOUNDER_NAME", "your name as it should sign emails")}${secret("POSTAL_ADDRESS", "the mailing address on one line")}</ol>` },
-    { id: "resetmail", title: "Password-reset codes from your Zoho address", manual: true, when: "With the mailbox",
-      steps: `<ol><li>${sb_} → <b>Authentication</b> → <b>Emails</b> → <b>SMTP Settings</b> → turn on custom SMTP.</li><li>Host <code>smtp.zoho.com</code>, port <code>465</code>, username = your Zoho address, password = the app password, sender = your Zoho address.</li><li><b>Emails</b> → <b>Templates</b> → <b>Reset Password</b>: add the line <code>Your code: {{ .Token }}</code>. Save.</li><li>Try <b>Forgot password?</b> with your test customer. Tick this box when the code arrives.</li></ol>` },
-    { id: "sending", title: "Turn on sending and warm up the address", auto: !!a?.sending && warmDays >= 14, when: "2 weeks before launch",
-      note: a?.sending ? (warmDays < 14 ? `Warm-up: day ${warmDays + 1} of 14. Keep it at 10 a day.` : "Warm-up done.") : "",
-      steps: `<ol><li>Open <a href="#outreach">Outreach</a> → turn <b>Sending</b> on. Leave <b>Emails per day</b> at 10.</li><li>Leave it for 14 days so inboxes learn to trust the new address. This box ticks itself after day 14.</li></ol>` },
-    { id: "legal", title: "Finish the privacy policy and terms", auto: legalDone && !!manual.lawyer, when: "Before launch",
-      note: legalDone ? (manual.lawyer ? "" : "Blanks filled. Tick below once a lawyer has read them.") : "Some blanks in brackets are still empty.",
-      steps: `<ol><li>Read <a href="index.html#privacy" target="_blank">Privacy</a> and <a href="index.html#terms" target="_blank">Terms</a>.</li><li>In GitHub, open <b>app.js</b>, search for <code>const LEGAL</code>, and replace the four bracketed blanks (business name, email, address, state). Also fix the two other bracketed notes on the pages (Gemini plan and refunds). Commit.</li><li>Have a lawyer read both pages, then tick: <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" data-tick="lawyer" ${manual.lawyer ? "checked" : ""}> A lawyer reviewed them</label></li></ol>` },
-    { id: "gemini", title: "Turn on Gemini's paid plan", manual: true, when: "Before real customers send files",
-      steps: `<ol><li>On the free plan, Google may use what's sent to Gemini to improve its products. Paid plans don't, and they don't get "busy" as often.</li><li>Go to <a href="https://aistudio.google.com/" target="_blank" rel="noopener">Google AI Studio</a> → <b>Get API key</b> → your key's project → <b>Set up billing</b>. You pay only for what you use.</li><li>Your key stays the same; nothing to change in Supabase. Tick this box.</li></ol>` },
-    { id: "live", title: "Switch Stripe to live", manual: true, when: "Launch day",
-      steps: `<ol><li>Stripe → turn <b>Test mode</b> off. Finish Stripe's account questions (bank account for payouts).</li><li>Repeat the Stripe steps above with the live keys: new <code>STRIPE_SECRET_KEY</code> (<code>sk_live_</code>), a new live webhook endpoint and its <code>STRIPE_WEBHOOK_SECRET</code>, and activate the live Customer portal.</li><li>Tick this box.</li></ol>` },
-    { id: "cap", title: "Raise outreach to 30–40 a day", auto: (a?.daily_cap ?? 0) >= 30, when: "After the 2-week warm-up",
-      steps: `<ol><li>Open <a href="#outreach">Outreach</a> → <b>Emails per day</b> → 30 (later 40) → <b>Save</b>.</li></ol>` },
-    { id: "fulltest", title: "Full test as a customer", manual: true, when: "Launch day",
-      steps: `<ol><li>As your test customer: create an account, send a request, accept a quote, use the tool, tap <b>Keep it</b> and pay.</li><li>As you: check each step showed up (Home, Requests, Messages).</li><li>Tick this box. You're live. 🎉</li></ol>` },
+    { id: "db", title: "Update your database", when: "Now (free)", done: q && !!a && spec && ready && launchCol,
+      miss: !launchCol ? "update-9.sql hasn't been run (or needs running again)." : !spec ? "update-9.sql hasn't been run." : !a ? "update-8.sql hasn't been run." : !q || !ready ? "update-7.sql hasn't been run." : "",
+      actions: [
+        { t: "Open a new SQL query in Supabase. Paste all of <b>update-7.sql</b> from the files I sent, then tap <b>Run</b>.", url: `${SB}/sql/new`, label: "Open SQL editor" },
+        { t: "Open another new query. Paste all of <b>update-8.sql</b>, then <b>Run</b>.", url: `${SB}/sql/new`, label: "Open SQL editor" },
+        { t: "One more new query. Paste all of <b>update-9.sql</b>, then <b>Run</b>. All three are safe to run again.", url: `${SB}/sql/new`, label: "Open SQL editor" }] },
+    { id: "server", title: "Update the server code", when: "Now (free)", done: h?.version === SERVER_VERSION,
+      miss: h ? `The live server is ${h.version ?? "an old version"}, not ${SERVER_VERSION}.` : "Can't reach the server.",
+      actions: [{ t: `Tap the function named <b>api</b>, then <b>Code</b>. Select everything, delete it, paste the newest <b>edge-function-api.ts</b>, then tap <b>Deploy</b>.`, url: `${SB}/functions`, label: "Open Edge Functions" }] },
+    { id: "schedule", title: "Connect the outreach autopilot", when: "Now (free)", done: !!a?.fn_url && !!a?.last_run,
+      miss: a?.fn_url ? "Connected. Waiting for the first run (within 3 hours). You can press Run now on Outreach." : "Open the Outreach page once.",
+      actions: [{ t: "Open <b>Outreach</b> once. That connects the schedule. Press <b>Run now</b> if you want to see it work (nothing is sent).", url: "#outreach", label: "Open Outreach", same: true }] },
+    { id: "stripe", title: "Stripe in test mode", when: "Now (free)", done: !!(k.STRIPE_SECRET_KEY && k.STRIPE_WEBHOOK_SECRET),
+      miss: !k.STRIPE_SECRET_KEY ? "STRIPE_SECRET_KEY isn't in Supabase secrets yet." : "STRIPE_WEBHOOK_SECRET isn't in Supabase secrets yet.",
+      actions: [
+        { t: "Create your Stripe account (an individual account is fine). You start in a test sandbox, so nothing real is charged.", url: "https://dashboard.stripe.com/register", label: "Open Stripe sign-up" },
+        { t: "Find the <b>Secret key</b> (starts with <b>sk_test_</b>), tap <b>Reveal</b>, and copy it.", url: "https://dashboard.stripe.com/test/apikeys", label: "Open Stripe API keys" },
+        secretStep("STRIPE_SECRET_KEY", "", "paste the sk_test_ key you just copied"),
+        { t: "Tap <b>Create new destination</b> (or <b>Add endpoint</b>). Choose <b>Events on your account</b>. Search and tick these 3 events, then <b>Continue</b>.", url: "https://dashboard.stripe.com/test/webhooks", label: "Open Stripe webhooks", copy: [["Event 1", "checkout.session.completed"], ["Event 2", "customer.subscription.updated"], ["Event 3", "customer.subscription.deleted"]] },
+        { t: "Choose <b>Webhook</b>, paste this as the <b>Endpoint URL</b>, then tap <b>Create destination</b>.", copy: [["Endpoint URL", hook]] },
+        { t: "On the new destination, find <b>Signing secret</b>, tap <b>Reveal</b> and copy it (starts with <b>whsec_</b>)." },
+        secretStep("STRIPE_WEBHOOK_SECRET", "", "paste the whsec_ secret"),
+        { t: "Turn on the <b>Customer portal</b> (this is your customer's Billing button): tap <b>Activate</b> / <b>Save</b>.", url: "https://dashboard.stripe.com/test/settings/billing/portal", label: "Open Customer portal settings" }] },
+    { id: "testpay", title: "Try a test payment", when: "Now (free)", done: (subs.count ?? 0) > 0, miss: "No payment has come through yet.",
+      actions: [
+        { t: "In another tab, sign in as your test customer (your second Gmail). On a tool in <b>My tools</b>, tap <b>Keep it</b>.", url: "app.html", label: "Open the customer page" },
+        { t: "Pay with this test card, any future date and any 3-digit code. Then come back and tap <b>Check it</b>.", copy: [["Test card", "4242 4242 4242 4242"]] }] },
+    { id: "domain", title: "Buy your domain", when: "2–3 weeks before launch (~$10/year)", manual: true,
+      actions: [
+        { t: "Search for your name (for example geta2mate.com) and buy it. Cloudflare charges cost price.", url: "https://domains.cloudflare.com/", label: "Open Cloudflare domains" },
+        { t: "Type the domain you bought. Every later step will use it.", input: { key: "domain", label: "Your domain", ph: "geta2mate.com" } }] },
+    { id: "connect", title: "Point the domain at your site", when: "Right after buying", done: ownDomain && h?.app_url === location.origin,
+      miss: !ownDomain ? "Open this dashboard at your new address to tick this." : `APP_URL is still ${h?.app_url || "empty"}.`,
+      actions: [
+        { t: `In Cloudflare open <b>${esc(D)}</b> → <b>DNS</b> → <b>Records</b> → <b>Add record</b>. Type <b>CNAME</b>, name <b>www</b>, target below, and set the cloud to <b>DNS only</b> (grey). <b>Save</b>.`, url: "https://dash.cloudflare.com/", label: "Open Cloudflare", copy: [["Name", "www"], ["Target", "dhatway.github.io"]] },
+        { t: "Add 4 more records: type <b>A</b>, name <b>@</b>, one for each address below, cloud <b>DNS only</b>.", copy: [["Name", "@"], ["IP 1", "185.199.108.153"], ["IP 2", "185.199.109.153"], ["IP 3", "185.199.110.153"], ["IP 4", "185.199.111.153"]] },
+        { t: "In GitHub Pages, under <b>Custom domain</b>, paste your domain and tap <b>Save</b>. When the check turns green (can take an hour), tick <b>Enforce HTTPS</b>.", url: "https://github.com/dhatway/a2mate/settings/pages", label: "Open GitHub Pages settings", copy: [["Custom domain", D]] },
+        { t: "In Supabase secrets, find <b>APP_URL</b>, tap the <b>⋯</b> → <b>Edit</b>, change the value to this and <b>Save</b>.", url: `${SB}/functions/secrets`, label: "Open Supabase secrets", copy: [["Value", `https://${D}`]] },
+        { t: "Open your dashboard at the new address and sign in again (browsers keep sign-ins per address). Then tap <b>Check it</b> there.", url: `https://${D}/console.html`, label: `Open ${D}` }] },
+    { id: "authurl", title: "Tell Supabase sign-in about the new address", when: "Same day", manual: true,
+      actions: [{ t: "Set <b>Site URL</b> to the first value and <b>Save</b>. Under <b>Redirect URLs</b> tap <b>Add URL</b>, paste the second, <b>Save</b>. Keep the old github.io one for now.", url: `${SB}/auth/url-configuration`, label: "Open Auth URL settings", copy: [["Site URL", `https://${D}`], ["Redirect URL", `https://${D}/**`]] }] },
+    { id: "zoho", title: "Set up your Zoho mailbox", when: "Right after the domain (~$1/month)", done: !!(k.SMTP_HOST && k.SMTP_USER && k.SMTP_PASS && k.EMAIL_FROM),
+      miss: `Missing in Supabase secrets: ${["SMTP_HOST", "SMTP_USER", "SMTP_PASS", "EMAIL_FROM"].filter((x) => !k[x]).join(", ")}.`,
+      actions: [
+        { t: `Sign up for <b>Mail Lite</b> with your domain <b>${esc(D)}</b>. Zoho shows DNS records to add (MX, SPF, DKIM): add each in Cloudflare → DNS → Records, then let Zoho verify.`, url: "https://www.zoho.com/mail/zohomail-pricing.html", label: "Open Zoho Mail pricing" },
+        { t: "Type the address you created. Later steps will use it.", input: { key: "email", label: "Your Zoho address", ph: `you@${D}` } },
+        { t: "Turn on IMAP so the autopilot can see who replied: <b>Settings</b> → <b>Mail Accounts</b> → your address → <b>IMAP</b> → tick <b>IMAP Access</b>.", url: "https://mail.zoho.com/zm/#settings/all/mailaccounts", label: "Open Zoho Mail settings" },
+        { t: "Make an app password: <b>Security</b> → <b>Application Specific Passwords</b> → <b>Generate New Password</b>, name it Ä2mate, copy it. Zoho shows it only once.", url: "https://accounts.zoho.com/home#security/security_pwd", label: "Open Zoho account security" },
+        secretStep("SMTP_HOST", "smtppro.zoho.com", "<b>smtppro.zoho.com</b>"),
+        secretStep("SMTP_USER", E, `your Zoho address (${esc(E)})`),
+        secretStep("SMTP_PASS", "", "paste the app password"),
+        secretStep("EMAIL_FROM", `Ä2mate <${E}>`, `the name and address people see`)] },
+    { id: "address", title: "Your name and mailing address", when: "With the mailbox", done: !!(k.FOUNDER_NAME && k.POSTAL_ADDRESS),
+      miss: `Missing in Supabase secrets: ${["FOUNDER_NAME", "POSTAL_ADDRESS"].filter((x) => !k[x]).join(", ")}.`,
+      actions: [
+        { t: "The law (CAN-SPAM) needs a real mailing address in every cold email. A PO box or virtual mailbox is fine. Get one if you don't have it." },
+        secretStep("FOUNDER_NAME", "", "your name as it should sign emails"),
+        secretStep("POSTAL_ADDRESS", "", "the mailing address on one line")] },
+    { id: "resetmail", title: "Password-reset codes from your Zoho address", when: "With the mailbox", manual: true,
+      actions: [
+        { t: "Turn on <b>Enable custom SMTP</b> and fill in the values below. Password = the Zoho app password. Then <b>Save</b>.", url: `${SB}/auth/smtp`, label: "Open Supabase SMTP settings", copy: [["Sender email", E], ["Sender name", "Ä2mate"], ["Host", "smtppro.zoho.com"], ["Port", "465"], ["Username", E]] },
+        { t: "Open <b>Reset Password</b>, add this line to the message body, and <b>Save</b>.", url: `${SB}/auth/templates`, label: "Open email templates", copy: [["Line to add", "Your code: {{ .Token }}"]] },
+        { t: "Try <b>Forgot password?</b> with your test customer. When the code arrives, tick this step done.", url: "app.html", label: "Open the sign-in page" }] },
+    { id: "sending", title: "Turn on sending and warm up the address", when: "2 weeks before launch", done: !!a?.sending && warmDays >= 14,
+      miss: a?.sending ? `Warm-up: day ${warmDays + 1} of 14. Keep it at 10 a day.` : "Sending is still off.",
+      actions: [{ t: "Turn <b>Sending</b> on and leave <b>Emails per day</b> at 10 for 14 days, so inboxes learn to trust the new address. This step ticks itself after day 14.", url: "#outreach", label: "Open Outreach", same: true }] },
+    { id: "legal", title: "Finish the privacy policy and terms", when: "Before launch", done: legalDone && !!t.lawyer,
+      miss: !legalDone ? "Some blanks in brackets are still empty in app.js." : "Tick the box once a lawyer has read them.",
+      actions: [
+        { t: "In GitHub open <b>app.js</b> → ✏️ edit. Search for <b>const LEGAL</b> and replace the 4 bracketed blanks. Also fix the 2 bracketed notes on the pages (Gemini plan, refunds). <b>Commit</b>.", url: "https://github.com/dhatway/a2mate/blob/main/app.js", label: "Open app.js on GitHub" },
+        { t: "Read both pages, then have a lawyer review them.", url: "index.html#privacy", label: "Open Privacy page", tick: "lawyer", tickLabel: "A lawyer reviewed them" }] },
+    { id: "gemini", title: "Turn on Gemini's paid plan", when: "Before real customers send files", manual: true,
+      actions: [{ t: "On the free plan Google may use what's sent to Gemini to improve its products. Next to your API key, tap <b>Set up billing</b>. You pay only for what you use and your key stays the same.", url: "https://aistudio.google.com/apikey", label: "Open Google AI Studio" }] },
+    { id: "live", title: "Switch Stripe to live", when: "Launch day", manual: true,
+      actions: [
+        { t: "Finish Stripe's account questions (business details, bank account for payouts) to activate live payments.", url: "https://dashboard.stripe.com/account/onboarding", label: "Open Stripe activation" },
+        { t: "Copy your live <b>Secret key</b> (sk_live_), then in Supabase edit <b>STRIPE_SECRET_KEY</b> and paste it.", url: "https://dashboard.stripe.com/apikeys", label: "Open live API keys" },
+        { t: "Create a live webhook destination exactly like the test one (same 3 events, same URL), then edit <b>STRIPE_WEBHOOK_SECRET</b> in Supabase with its new whsec_ secret.", url: "https://dashboard.stripe.com/webhooks", label: "Open live webhooks", copy: [["Endpoint URL", hook]] },
+        { t: "Activate the live Customer portal.", url: "https://dashboard.stripe.com/settings/billing/portal", label: "Open live Customer portal" }] },
+    { id: "cap", title: "Raise outreach to 30–40 a day", when: "After the 2-week warm-up", done: (a?.daily_cap ?? 0) >= 30, miss: "Emails per day is still under 30.",
+      actions: [{ t: "Set <b>Emails per day</b> to 30 (later 40) and tap <b>Save</b>.", url: "#outreach", label: "Open Outreach", same: true }] },
+    { id: "fulltest", title: "Full test as a customer", when: "Launch day", manual: true,
+      actions: [{ t: "As your test customer: create an account, send a request, accept a quote, use the tool, tap <b>Keep it</b> and pay. As you: check it all showed up. Then tick this step. You're live. 🎉", url: "app.html", label: "Open the customer page" }] },
   ];
-  for (const it of items) it.done = it.manual ? !!manual[it.id] : !!it.auto;
-  return { items, done: items.filter((i) => i.done).length, next: items.find((i) => !i.done) };
+  for (const it of items) it.done = it.manual ? !!t[it.id] : !!it.done;
+  return { items, done: items.filter((i) => i.done).length, next: items.find((i) => !i.done), saved: LP._db };
 }
 
+// Guided mode: one small action at a time.
 async function launch() {
-  main.innerHTML = `<h1>Launch checklist</h1><p class="muted small">Loading…</p>`;
+  main.innerHTML = `<h1>Launch</h1><p class="muted small">Loading…</p>`;
   const L = await launchState();
-  main.innerHTML = `<h1>Launch checklist</h1>
-    <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><b>${L.done} of ${L.items.length} done</b><span class="small muted">Boxes with ⚡ tick themselves when the site sees it's done. Tap the others yourself.</span></div>
-      <div class="bar"><span style="width:${Math.round((L.done / L.items.length) * 100)}%"></span></div></div>
-    ${L.items.map((it, i) => `<details class="card launch-item${it.done ? " done" : ""}${it === L.next ? " next" : ""}" ${it === L.next ? "open" : ""}>
-      <summary><span class="tick">${it.done ? "✓" : i + 1}</span><span class="t"><b>${esc(it.title)}</b>${it === L.next ? ` <span class="pill trial">next</span>` : ""}<span class="small muted">${esc(it.when)} · ${it.manual ? "tick yourself" : "⚡ ticks itself"}</span></span></summary>
-      ${it.note ? `<p class="small" style="margin:12px 0 0"><b>${it.note}</b></p>` : ""}
-      <div class="small how">${it.steps}</div>
-      ${it.manual ? `<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" data-tick="${it.id}" ${it.done ? "checked" : ""}> Done</label>` : ""}
-    </details>`).join("")}`;
-  document.querySelectorAll("[data-tick]").forEach((x) => (x.onchange = () => {
-    const m = JSON.parse(localStorage.getItem("a2mate-launch") || "{}");
-    m[x.dataset.tick] = x.checked; localStorage.setItem("a2mate-launch", JSON.stringify(m));
-    launch();
-  }));
+  if (LP.pos >= L.items.length) LP.pos = L.items.length - 1;
+  const it = L.items[LP.pos], acts = it.actions;
+  if (LP.sub >= acts.length) LP.sub = acts.length - 1;
+  const ac = acts[LP.sub];
+  const last = LP.sub === acts.length - 1;
+  main.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><h1 style="margin-bottom:6px">Launch</h1><a href="#" id="g-all" class="small">See all steps</a></div>
+    <div class="bar" style="margin:0 0 6px"><span style="width:${Math.round((L.done / L.items.length) * 100)}%"></span></div>
+    <p class="small muted" style="margin:0 0 18px">${L.done} of ${L.items.length} done${L.saved ? "" : " · progress is saved on this device until update-9.sql is run"}</p>
+    <div class="card guide-card">
+      <div class="small muted">Step ${LP.pos + 1} of ${L.items.length} · ${esc(it.when)}${it.done ? ` · <span style="color:#059669;font-weight:700">✓ done</span>` : ""}</div>
+      <h2 style="margin:6px 0 4px">${esc(it.title)}</h2>
+      <div class="dots">${acts.map((_, i) => `<span class="${i < LP.sub ? "past" : i === LP.sub ? "now" : ""}"></span>`).join("")}</div>
+      <p class="g-text">${ac.t}</p>
+      ${ac.url ? `<a class="g-open" href="${esc(ac.url)}" ${ac.same ? "" : `target="_blank" rel="noopener"`}>${esc(ac.label)} ${ac.same ? "→" : "↗"}</a>` : ""}
+      ${(ac.copy ?? []).map(([lab, val]) => `<div class="g-copy"><span class="small muted">${esc(lab)}</span><code>${esc(val)}</code><button type="button" class="ghost small" data-copy="${esc(val)}">Copy</button></div>`).join("")}
+      ${ac.input ? `<label class="g-input"><span class="small muted">${esc(ac.input.label)}</span><input id="g-in" value="${esc(LP[ac.input.key] ?? "")}" placeholder="${esc(ac.input.ph)}"></label>` : ""}
+      ${ac.tick ? `<label class="small" style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="g-tick" ${LP.ticks[ac.tick] ? "checked" : ""}> ${esc(ac.tickLabel)}</label>` : ""}
+      <div id="g-check-out" class="small" style="margin-top:12px"></div>
+      <div class="g-nav">
+        <button type="button" class="ghost" id="g-back" ${LP.pos === 0 && LP.sub === 0 ? "disabled" : ""}>← Back</button>
+        <span style="flex:1"></span>
+        ${last ? (it.manual ? `<button type="button" id="g-done">${it.done ? "Done ✓ Next step →" : "I did it ✓ Next step →"}</button>`
+          : `<button type="button" class="ghost" id="g-check">Check it</button><button type="button" id="g-next">${it.done ? "Next step →" : "Skip for now →"}</button>`)
+          : `<button type="button" id="g-next">Next →</button>`}
+      </div>
+    </div>`;
+  const persistInput = async () => { if (ac.input) { LP[ac.input.key] = $("#g-in").value.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, ""); } };
+  const go = async (dp, ds) => {
+    await persistInput();
+    if (ds !== undefined) LP.sub = ds;
+    if (dp) { LP.pos = Math.max(0, Math.min(L.items.length - 1, LP.pos + dp)); LP.sub = dp < 0 ? L.items[LP.pos].actions.length - 1 : 0; }
+    await saveProgress(); launch(); scrollTo(0, 0);
+  };
+  document.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = async () => { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copied ✓"; setTimeout(() => (b.textContent = "Copy"), 1500); }));
+  const tk = $("#g-tick"); if (tk) tk.onchange = async () => { LP.ticks[ac.tick] = tk.checked; await saveProgress(); };
+  $("#g-back").onclick = () => (LP.sub > 0 ? go(0, LP.sub - 1) : go(-1));
+  const nx = $("#g-next"); if (nx) nx.onclick = () => (last ? go(1) : go(0, LP.sub + 1));
+  const dn = $("#g-done"); if (dn) dn.onclick = async () => { LP.ticks[it.id] = true; go(1); };
+  const ck = $("#g-check"); if (ck) ck.onclick = () => busy(ck, "Checking…", async () => {
+    await persistInput(); await saveProgress();
+    const L2 = await launchState(), i2 = L2.items[LP.pos];
+    $("#g-check-out").innerHTML = i2.done ? `<span style="color:#059669;font-weight:700">✓ It worked. This step is done.</span>` : `<span class="err">Not yet: ${esc(i2.miss || "not finished")}</span>`;
+    if (i2.done) { $("#g-next").textContent = "Next step →"; }
+  }, $("#g-check-out"));
+  $("#g-all").onclick = (e) => { e.preventDefault(); launchList(L); };
+}
+
+// All steps at a glance; tap one to jump to it.
+function launchList(L) {
+  main.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><h1>All launch steps</h1><a href="#" id="g-back2" class="small">Back to the guide</a></div>
+    <div class="card"><b>${L.done} of ${L.items.length} done</b><div class="bar"><span style="width:${Math.round((L.done / L.items.length) * 100)}%"></span></div></div>
+    ${L.items.map((it, i) => `<a href="#" class="card launch-item${it.done ? " done" : ""}${it === L.next ? " next" : ""}" data-jump="${i}">
+      <span class="tick">${it.done ? "✓" : i + 1}</span><span class="t"><b>${esc(it.title)}</b>${it === L.next ? ` <span class="pill trial">next</span>` : ""}<span class="small muted">${esc(it.when)} · ${it.manual ? "you tick it" : "⚡ ticks itself"}</span></span></a>`).join("")}`;
+  $("#g-back2").onclick = (e) => { e.preventDefault(); launch(); };
+  document.querySelectorAll("[data-jump]").forEach((x) => (x.onclick = async (e) => { e.preventDefault(); LP.pos = Number(x.dataset.jump); LP.sub = 0; await saveProgress(); launch(); }));
 }
 
 async function settings() {
@@ -1275,7 +1373,14 @@ function wireRec(chatId, onRec = () => {}, prev = null) {
   .legal{max-width:760px;margin:0 auto}.legal h2{margin-top:28px}.legal p,.legal li{line-height:1.6}
   .site-foot{text-align:center;padding:28px 16px 40px;font-size:13px;color:#6b7190}.site-foot a{margin:0 8px}
   .bar{height:10px;border-radius:99px;background:#eef0f6;margin-top:12px;overflow:hidden}.bar span{display:block;height:100%;background:linear-gradient(90deg,#2eedee,#8d3ce4)}
-  .launch-item summary{display:flex;gap:14px;align-items:center;list-style:none;cursor:pointer}.launch-item summary::-webkit-details-marker{display:none}
+  a.launch-item{display:flex;gap:14px;align-items:center;color:inherit;margin-bottom:10px}.launch-item summary{display:flex;gap:14px;align-items:center;list-style:none;cursor:pointer}
+  .guide-card{padding:26px}.g-text{font-size:17px;line-height:1.6;margin:14px 0}
+  .g-open{display:block;text-align:center;padding:16px;border-radius:14px;background:var(--grad);color:#fff!important;font-weight:800;font-size:17px;margin:6px 0 14px;text-decoration:none}
+  .g-copy{display:grid;grid-template-columns:110px 1fr auto;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:12px;margin-top:8px;background:#fff}
+  .g-copy code{word-break:break-all;font-size:14px}
+  .g-input{display:grid;gap:6px;margin-top:10px}
+  .g-nav{display:flex;gap:10px;align-items:center;margin-top:22px;flex-wrap:wrap}
+  .dots{display:flex;gap:6px;margin-top:8px}.dots span{width:26px;height:6px;border-radius:9px;background:#e3e6ef}.dots .past{background:#8d3ce4}.dots .now{background:linear-gradient(90deg,#2eedee,#8d3ce4)}.launch-item summary::-webkit-details-marker{display:none}
   details.launch-item{display:block}.launch-item .t{display:grid;gap:2px;justify-items:start}.launch-item .pill,#build .pill{width:max-content;flex:none}
   .launch-item .tick{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:#eef0f6;color:#6b7190;font-weight:800}
   .launch-item.done .tick{background:var(--grad);color:#fff}.launch-item.done .t b{color:#6b7190}
