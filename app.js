@@ -454,7 +454,7 @@ const LEGAL = {
   email: "[Contact email, e.g. hello@yourdomain.com]",
   address: "[Mailing address]",
   state: "[Your state, e.g. Georgia]",
-  updated: "December 23, 2026",
+  updated: "December 24, 2026",
 };
 function legalPage(kind) {
   const L = Object.fromEntries(Object.entries(LEGAL).map(([k, v]) => [k, esc(v)]));
@@ -467,6 +467,7 @@ function legalPage(kind) {
       <li><b>Your requests:</b> what you type in the request chat, your answers to the quick questions, and any files you attach.</li>
       <li><b>Messages</b> between you and us inside your account.</li>
       <li><b>Tool use:</b> what you paste into a tool is sent to the AI to produce your result; we don't save it. We do count how often you use each tool, for your time-saved report.</li>
+      <li><b>Your software's data:</b> the custom software we build and host for you stores what it needs to do its job (for example the records it processes, and connections to accounts you choose to link). We keep it separate from other customers' data and use it only to run your software.</li>
       <li><b>Quotes and billing:</b> quotes we send you and whether you accept them. Card payments are handled by Stripe; we never receive or store your card number.</li>
       <li><b>Business contact information</b> about companies we may email, gathered from public websites and business listings (company name, website, business email address).</li></ul>
     <h2>How we use it</h2>
@@ -481,7 +482,7 @@ function legalPage(kind) {
     <p>Each of these companies handles data under its own privacy terms.</p>
     <h2>Cookies and storage</h2><p>We keep you signed in using your browser's local storage. We don't use advertising or tracking cookies.</p>
     <h2>Business emails and opting out</h2><p>Every outreach email includes a link to stop further emails, and replying "stop" works too. Once you opt out or reply, we don't email you again.</p>
-    <h2>How long we keep it</h2><p>We keep your account and requests while your account is open. Ask us to delete your account and we'll delete your data within 30 days, except records we must keep for tax or legal reasons.</p>
+    <h2>How long we keep it</h2><p>We keep your account and requests while your account is open. When access to your software ends, we keep its data 30 days so you can renew or get a copy. Ask us to delete your account and we'll delete your data within 30 days, except records we must keep for tax or legal reasons.</p>
     <h2>Your choices</h2><p>You can ask to see, correct or delete your information, or close your account, by emailing ${L.email}. Depending on where you live, you may have more rights under local law.</p>
     <h2>Security</h2><p>Data is sent over encrypted connections, and access is limited by account. No system is perfectly secure, so please use a strong password.</p>
     <h2>Children</h2><p>This service is for businesses and isn't meant for anyone under 18.</p>
@@ -489,12 +490,16 @@ function legalPage(kind) {
     <h2>Contact</h2><p>${L.business}<br>${L.address}<br>${L.email}</p>`;
   const terms = `<h1>Terms of Service</h1><p class="muted small">Last updated ${L.updated}</p>${banner}
     <p>These terms are an agreement between you (the business using Ä2mate) and ${L.business} ("we"). By creating an account or using a tool, you agree to them.</p>
-    <h2>What we provide</h2><p>You describe work your team does by hand. We may offer a quote for a custom tool that helps with it. If you accept, we set up the tool in your account so you can use it.</p>
+    <h2>What we provide</h2><p>You describe how your team works today and what gets in the way. We may offer a quote for custom software that does that work for you, largely on its own. If you accept, we build it, host it and make it available in your account, where you can open it or install it on your devices.</p>
+    <h2>The software stays with us</h2><p>We host and run the software we build for you; you get the right to use it while your trial or subscription is active. We don't hand over its code. Its automatic jobs run only while your access is active.</p>
     <h2>Quotes, free trials and subscriptions</h2>
     <ul><li>A quote shows the monthly price, any one-time setup fee, and the length of the free trial. Accepting a quote starts a free trial; nothing is charged when you accept.</li>
       <li>To keep using a tool after the trial, you subscribe. Subscriptions are billed monthly in advance through Stripe until you cancel. Any setup fee is charged when you subscribe.</li>
       <li>You can cancel any time from the <b>Billing</b> button in your account. Cancelling stops future charges; you keep access until the end of the period you've paid for. [Refund policy: state yours here, e.g. "Payments are non-refundable except where the law requires."]</li>
+      <li>If a payment fails, you have 7 days to update your card under <b>Billing</b>. After that, access is paused and automatic jobs stop until payment goes through.</li>
+      <li>When access ends (trial over, cancelled or unpaid), we keep your data for 30 days. During that time you can renew and pick up where you left off, or ask us for a copy of your data. After 30 days we may delete it.</li>
       <li>If we change a price, we'll tell you at least 30 days before it applies to you.</li></ul>
+    <h2>Partner links</h2><p>Our site may recommend other companies' software. Some of those are partner links: if you sign up through them we may earn a commission, at no extra cost to you. Their products are covered by their own terms.</p>
     <h2>Your account</h2><p>Keep your password private. You're responsible for what happens under your account and for the information you put into it. You must be authorized to act for the business you sign up for.</p>
     <h2>Using the tools responsibly</h2><p>Tools use AI, and AI can make mistakes. Check results before relying on them, especially anything sent to customers, money matters, or legal, medical or safety decisions. Don't put information into a tool that you're not allowed to share, and don't use the service for anything illegal, harmful or abusive.</p>
     <h2>Your content</h2><p>What you put into Ä2mate stays yours. You give us permission to store and process it only to run the service for you, as described in our <a href="index.html#privacy">Privacy Policy</a>.</p>
@@ -542,8 +547,8 @@ async function home() {
     <h2 class="mid" style="margin-top:56px">How it works</h2>
     <section class="steps">
       ${[["01", "Tell us the task", "Describe the manual work in your own words, in a short chat."],
-         ["02", "We build the tool", "A tool made for how your team actually works."],
-         ["03", "Try it free", "Use it during a free trial with your real work."],
+         ["02", "We build your 2.0", "We rebuild how you work today as software that runs by itself, with a short tutorial."],
+         ["03", "Try it free", "Open it from your account or install it on your computer or phone, and use it with your real work."],
          ["04", "Subscribe when it works", "Monthly pricing starts only once you agree it works."]]
         .map(([n, t, d]) => `<div class="card"><span class="n">${n}</span><b>${t}</b><span class="small muted">${d}</span></div>`).join("")}
     </section>
@@ -561,6 +566,7 @@ async function home() {
     <h2 class="mid" style="margin-top:56px">Built for businesses like yours</h2>
     <p class="mid muted" style="max-width:640px;margin:0 auto 18px">We know the everyday tasks in these industries, so you don't have to explain from scratch.</p>
     <div class="ind-grid">${INDUSTRIES.map(([n], i) => `<div class="ind">${icon(INDUSTRY_ICONS[i])}<span>${esc(n)}</span></div>`).join("")}</div>
+    <div id="partners-home"></div>
     <div class="mid" style="margin:40px 0 20px"><button id="start2">Tell us what you need</button></div>
     <div class="chat-widget"><div class="panel" id="widget" hidden></div><button id="toggle">Tell us what to build</button></div>`;
   const openChat = () => {
@@ -568,6 +574,14 @@ async function home() {
     if (s.hidden) { s.hidden = false; ChatBox($("#chatbox"), token, who); }
     s.scrollIntoView({ behavior: "smooth" });
   };
+  // Partner software you've switched on (shown only if there are any), with a clear commission note.
+  sb.from("partners").select("name, category, description, url").eq("active", true).order("created_at").then(({ data }) => {
+    if (!data?.length || !$("#partners-home")) return;
+    $("#partners-home").innerHTML = `<h2 class="mid" style="margin-top:56px">Works well with</h2>
+      <p class="mid muted" style="max-width:640px;margin:0 auto 18px">Software our customers use alongside what we build.</p>
+      <section class="offer">${data.map((x) => `<a class="card" href="${esc(x.url)}" target="_blank" rel="noopener sponsored" style="color:inherit"><b>${esc(x.name)}</b><span class="small muted">${esc(x.category ?? "")}</span><span class="small">${esc(x.description ?? "")}</span></a>`).join("")}</section>
+      <p class="mid small muted" style="margin-top:10px">Some of these are partner links: if you sign up through them, Ä2mate may earn a commission. It doesn't change your price.</p>`;
+  }, () => {});
   $("#start").onclick = openChat;
   $("#start2").onclick = openChat;
   if (token || location.hash === "#chat") openChat();
@@ -646,7 +660,7 @@ async function overview() {
 // LAUNCH CHECKLIST: ticks itself when the site can see a step is done; tap to tick the rest.
 // Secret values stay in Supabase; this only asks the server whether each one is set.
 // =====================================================================
-const SERVER_VERSION = "gemini-13";
+const SERVER_VERSION = "gemini-14";
 // Progress (where you are, ticks, your domain and Zoho address) is saved in the database so it
 // survives the move to your own domain. Secret values are never typed here: only into Supabase.
 let LP = null;
@@ -980,6 +994,7 @@ async function prospectDetail(id) {
   main.innerHTML = `<p class="small"><a href="#prospects">← Prospects</a></p>
     <h1>${esc(p.company_name)} ${pill(p.status)}</h1>
     <p class="muted small">Source: ${esc(p.source)} · added ${fmt(p.created_at)}</p>
+    ${p.reply_text ? `<div class="card"><b>They wrote back</b><p class="small" style="white-space:pre-wrap;margin:8px 0 0">${esc(p.reply_text)}</p><p class="small muted" style="margin:8px 0 0">Answer from your mailbox. New problems in it are listed on the Outreach page.</p></div>` : ""}
     <form id="edit" class="card" style="display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))">
       ${field("company_name", "Company")}${field("website", "Website")}${field("industry", "Industry")}${field("contact_email", "Email", "email")}
       <label style="display:grid;gap:4px"><span class="small muted">Status</span><select name="status">${STAGES.map((s) => `<option ${s === p.status ? "selected" : ""} value="${s}">${s.replace("_", " ")}</option>`).join("")}</select></label>
@@ -1055,12 +1070,45 @@ async function prospectDetail(id) {
   }, $("#composer .err"));
 }
 
+// New problems heard from email replies and requests, by industry. "Use in emails" adds one to the
+// list the autopilot draws on; "Not useful" hides it.
+function problemsCard(rows, news, err) {
+  if (err) return `<div class="card"><b>Problems we're hearing</b><p class="small muted" style="margin:6px 0 0">Run <b>update-9.sql</b> again in Supabase to turn this on.</p></div>`;
+  const fresh = rows.filter((r) => r.status === "new"), known = rows.filter((r) => r.status === "known");
+  const from = (r) => r.source === "reply" ? `<a href="#prospect/${r.prospect_id}">reply from ${esc(r.prospects?.company_name ?? "a company")}</a>` : r.source === "request" ? `<a href="#chat/${r.chat_id}">request on your site</a>` : "added by you";
+  return `<h2>Problems we're hearing ${fresh.length ? `<span class="pill trial">${fresh.length} new</span>` : ""}</h2>
+    <div class="card">
+      <p class="small muted" style="margin-top:0">Each email names problems that are common in that industry, plus what's current this year (a fresh search per industry every 30 days), and asks what else eats their time. Problems that aren't on our lists yet show up here, from email replies and requests on your site.</p>
+      ${fresh.map((r) => `<div class="prob"><div><span class="pill">${esc(r.industry)}</span> <b>${esc(r.problem)}</b>
+          ${r.detail ? `<div class="small" style="margin-top:4px">“${esc(r.detail)}”</div>` : ""}
+          <div class="small muted">${from(r)} · ${fmt(r.created_at)}</div></div>
+        <div class="prob-btns"><button class="small" data-prob="${r.id}" data-to="known">Use in emails</button><button class="ghost small" data-prob="${r.id}" data-to="dismissed">Not useful</button></div></div>`).join("")
+        || `<p class="small muted">Nothing new yet. New problems appear here after people reply or send a request.</p>`}
+      <details style="margin-top:12px"><summary class="small"><b>Added to emails (${known.length})</b></summary>
+        ${known.map((r) => `<div class="small" style="margin-top:6px"><span class="pill">${esc(r.industry)}</span> ${esc(r.problem)} <a href="#" class="small" data-prob="${r.id}" data-to="dismissed">remove</a></div>`).join("") || `<p class="small muted">None yet.</p>`}
+        <form id="prob-add" class="row" style="margin-top:10px;align-items:end">
+          <label style="display:grid;gap:4px;flex:1"><span class="small muted">Industry</span><select name="industry">${INDUSTRIES.map(([n]) => `<option>${esc(n)}</option>`).join("")}</select></label>
+          <label style="display:grid;gap:4px;flex:2"><span class="small muted">Add a problem you know about</span><input name="problem" placeholder="e.g. Tenants texting photos of repairs at night"></label>
+          <button class="ghost">Add</button>
+        </form></details>
+      <details style="margin-top:8px"><summary class="small"><b>What's current in each industry (${news.length} of 20 looked up)</b></summary>
+        ${news.map((n) => `<div style="margin-top:10px"><b class="small">${esc(n.industry)}</b> <span class="small muted">looked up ${fmt(n.made_at)}</span>
+          <ul class="small" style="margin:4px 0 0;padding-left:18px">${(n.problems ?? []).map((c) => `<li>${esc(c.problem)}: <span class="muted">${esc(c.why_now)}</span>${/^https?:/.test(c.source) ? ` <a href="${esc(c.source)}" target="_blank" rel="noopener">source</a>` : ""}</li>`).join("") || `<li class="muted">Nothing found.</li>`}</ul></div>`).join("")
+          || `<p class="small muted">Filled in as the autopilot writes emails for each industry.</p>`}
+      </details>
+    </div>`;
+}
+
 async function outreach() {
   const [{ data: ap, error: apErr }, { data: queue }, { data: runs }, { data: emails }] = await Promise.all([
     sb.from("autopilot").select("*").eq("id", 1).maybeSingle(),
     sb.from("outreach_queue").select("*, prospects(company_name, contact_email, industry)").eq("status", "queued").order("created_at").limit(100),
     sb.from("scout_runs").select("*").order("created_at", { ascending: false }).limit(8),
     sb.from("outreach_emails").select("*, prospects(company_name)").order("sent_at", { ascending: false }).limit(200),
+  ]);
+  const [{ data: heard, error: heardErr }, { data: news }] = await Promise.all([
+    sb.from("industry_problems").select("*, prospects(company_name)").neq("status", "dismissed").order("created_at", { ascending: false }).limit(200),
+    sb.from("industry_news").select("*").order("industry"),
   ]);
   if (apErr || !ap) {
     main.innerHTML = `<h1>Outreach</h1>${notice('To turn on the autopilot, run <b>update-8.sql</b> in Supabase → SQL Editor, then open this page again.')}`;
@@ -1084,7 +1132,7 @@ async function outreach() {
         <div class="card"><span class="small muted">sent today</span><b>${st.sent_today ?? 0}<span class="small muted" style="font-size:14px"> / ${ap.daily_cap}</span></b></div>
       </div>
       <p class="small" style="margin:12px 0 0">${ap.last_run ? `<b>Last run</b> ${fmt(ap.last_run)}: ${r.error ? `<span class="err">${esc(niceErr(r.error))}</span>` : `${esc(r.industry ?? "")}: found ${r.found ?? 0} new compan${r.found === 1 ? "y" : "ies"}, wrote ${r.drafted ?? 0} email${r.drafted === 1 ? "" : "s"}, sent ${r.sent ?? 0}.`}
-        ${r.scout_error ? `<br><span class="err">Search: ${esc(r.scout_error)}</span>` : ""}${r.draft_error ? `<br><span class="err">Writing: ${esc(niceErr(r.draft_error))}</span>` : ""}${r.send_error ? `<br><span class="err">Sending: ${esc(r.send_error)}</span>` : ""}${r.replies ? `<br>Found ${r.replies} new repl${r.replies === 1 ? "y" : "ies"} in your inbox. They won't get any more emails.` : ""}${r.inbox_error ? `<br><span class="err">${esc(r.inbox_error)}</span>` : ""}`
+        ${r.scout_error ? `<br><span class="err">Search: ${esc(r.scout_error)}</span>` : ""}${r.draft_error ? `<br><span class="err">Writing: ${esc(niceErr(r.draft_error))}</span>` : ""}${r.send_error ? `<br><span class="err">Sending: ${esc(r.send_error)}</span>` : ""}${r.replies ? `<br>Found ${r.replies} new repl${r.replies === 1 ? "y" : "ies"} in your inbox. They won't get any more emails.${r.problems ? ` ${r.problems} new problem${r.problems === 1 ? "" : "s"} logged below.` : ""}` : ""}${r.inbox_error ? `<br><span class="err">${esc(r.inbox_error)}</span>` : ""}`
         : `<span class="muted">It hasn't run yet. The first run starts within 3 hours, or press Run now.</span>`}</p>
       <div class="right" style="margin-top:10px"><button class="ghost" id="ap-run">Run now</button></div>
     </div>
@@ -1102,6 +1150,8 @@ async function outreach() {
         <button class="ghost">Save</button>
       </form>
     </div>
+
+    ${problemsCard(heard ?? [], news ?? [], heardErr)}
 
     <h2>Waiting to send (${(queue ?? []).length})</h2>
     ${(queue ?? []).map((q) => `<div class="card" style="padding:14px 18px"><div class="row" style="justify-content:space-between;align-items:center;gap:10px">
@@ -1129,6 +1179,20 @@ async function outreach() {
     save({ sending: e.target.checked });
   };
   $("#ap-form").onsubmit = (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); save({ location: f.location.trim() || "United States", daily_cap: Math.min(200, Math.max(0, Number(f.daily_cap) || 0)) }); };
+  document.querySelectorAll("[data-prob]").forEach((b) => (b.onclick = async () => {
+    const { error } = await sb.from("industry_problems").update({ status: b.dataset.to }).eq("id", b.dataset.prob);
+    if (error) return alert(error.message);
+    await outreach();
+  }));
+  const addP = $("#prob-add");
+  if (addP) addP.onsubmit = async (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(addP));
+    if (!f.problem.trim()) return;
+    const { error } = await sb.from("industry_problems").insert({ industry: f.industry, problem: f.problem.trim(), source: "manual", status: "known" });
+    if (error) return alert(error.message);
+    await outreach();
+  };
   document.querySelectorAll("[data-skip]").forEach((b) => (b.onclick = async () => {
     await sb.from("outreach_queue").update({ status: "skipped" }).eq("id", b.dataset.skip);
     b.closest(".card").remove();
@@ -1294,7 +1358,14 @@ function recPanel(r) {
   if (r.error) return `<p class="err" style="margin:0 0 6px">${esc(niceErr(r.error))}</p><p class="small muted" style="margin:0">${r.made_at ? `That was at ${fmt(r.made_at)}. ` : ""}You don't have to wait: the calculator below already has a price from the customer's answers, and step 3 is filled in from it.</p>`;
   const usd = (n) => `$${Math.round(Number(n) || 0).toLocaleString()}`;
   const li = (a) => (a ?? []).map((x) => `<li>${esc(x)}</li>`).join("");
-  return `<h3 style="margin:0 0 6px">${esc(r.tool_name)}</h3><p style="margin:0 0 14px">${esc(r.what_it_does)}</p>
+  const sec = (t, a, ol) => (a ?? []).length ? `<p class="small" style="margin-bottom:4px"><b>${t}</b></p><${ol ? "ol" : "ul"} class="small" style="margin-top:0">${li(a)}</${ol ? "ol" : "ul"}>` : "";
+  const concept = r.new_version ? `<div class="concept">
+      ${sec("How they do it now", r.current_steps, true)}
+      <p class="small" style="margin-bottom:4px"><b>Their 2.0 version</b></p><p class="small" style="margin-top:0">${esc(r.new_version)}</p>
+      ${sec("Runs by itself when", r.runs_by_itself)}${sec("A person still approves", r.person_approves)}${sec("Connects to", r.connections)}
+      ${(r.partner_software ?? []).length ? `<p class="small" style="margin-bottom:4px"><b>Outside software that would plug in well</b></p><ul class="small" style="margin-top:0">${r.partner_software.map((x) => `<li><b>${esc(x.name)}</b>: ${esc(x.why)}</li>`).join("")}</ul>` : ""}
+    </div>` : "";
+  return `<h3 style="margin:0 0 6px">${esc(r.tool_name)}</h3><p style="margin:0 0 14px">${esc(r.what_it_does)}</p>${concept}
     <div class="stats">
       <div class="card"><span class="small muted">build time with AI</span><b>${esc(r.build_hours)} h</b><span class="small muted">at ${usd(r.hourly_rate)}/h</span></div>
       <div class="card"><span class="small muted">suggested price</span><b>${usd(r.monthly_price)}</b><span class="small muted">per month</span></div>
@@ -1378,6 +1449,8 @@ function wireRec(chatId, onRec = () => {}, prev = null) {
   .g-nav{display:flex;gap:10px;align-items:center;margin-top:22px;flex-wrap:wrap}
   .dots{display:flex;gap:6px;margin-top:8px}.dots span{width:26px;height:6px;border-radius:9px;background:#e3e6ef}.dots .past{background:#8d3ce4}.dots .now{background:linear-gradient(90deg,#2eedee,#8d3ce4)}.launch-item summary::-webkit-details-marker{display:none}
   details.launch-item{display:block}.launch-item .t{display:grid;gap:2px;justify-items:start}.launch-item .pill,#build .pill{width:max-content;flex:none}
+  .fld{display:grid;gap:4px}.concept{background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:4px 16px 8px;margin:0 0 16px}
+  .prob{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line)}.prob:first-of-type{border-top:0}.prob .pill{width:max-content}.prob-btns{display:flex;gap:6px;flex:none;flex-wrap:wrap;justify-content:flex-end}
   .launch-item .tick{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:#eef0f6;color:#6b7190;font-weight:800}
   .launch-item.done .tick{background:var(--grad);color:#fff}.launch-item.done .t b{color:#6b7190}
   .launch-item.next{box-shadow:0 0 0 3px rgba(53,168,247,.45),var(--shadow-sm)}
@@ -1484,53 +1557,81 @@ async function markReady(c, name) {
   const { error } = await sb.from("chats").update({ ready_at: new Date().toISOString() }).eq("id", c.id);
   if (error) throw new Error(/ready_at/.test(error.message) ? "Run update-7.sql in Supabase first." : error.message);
   await sb.from("messages").insert({ prospect_id: c.prospect_id, sender: "founder", sender_id: founderUser?.id,
-    body: `🎉 Your tool "${name}" is ready, and your free trial has started. Open My tools to use it.` });
+    body: `🎉 "${name}" is ready, and your free trial has started. Open My tools to use it. The tutorial shows the first time you open it.` });
 }
 
-// Step 4: build the tool with Gemini, try it, change it in plain words, give it to the customer.
 const customSlug = (chatId) => `custom-${chatId.replace(/-/g, "").slice(0, 10)}`;
+// Step 4: you build their 2.0 software yourself (any way you like), then add it here.
+// It shows in their account with an Open button, a tutorial and install steps; Ä2mate controls access.
 async function buildPanel(c, quotes) {
   const el = $("#build"), q = quotes.find((x) => x.status === "accepted");
-  const { data: tool } = await sb.from("tools").select("*").eq("slug", customSlug(c.id)).maybeSingle();
-  const { data: given } = tool ? await sb.from("tool_access").select("*").eq("tool_id", tool.id).eq("prospect_id", c.prospect_id).maybeSingle() : { data: null };
-  const sp = tool?.spec;
-  if (!sp) {
-    el.innerHTML = `<div class="card center-card">${icon("wand", 40)}<p style="margin:10px 0 16px">Gemini will set up <b>${esc(q?.title ?? "the tool")}</b> from the customer's answers and conversation. Takes about 20 seconds.</p>
-      <button id="b-go">Build this tool</button><div class="err small" id="b-err" style="margin-top:8px"></div></div>
-      <details class="card"><summary class="small">Built it another way?</summary><p class="small muted">If you set up their tool yourself on the Tools page, press this to tell them it's ready.</p>
-        <div class="right"><span class="err small" id="ready-err"></span><button class="ghost" id="mark-ready">Mark ready and tell the customer</button></div></details>`;
-    $("#b-go").onclick = (e) => busy(e.target, "Gemini is building it…", async () => { await api("build_tool", { chatId: c.id }); await buildPanel(c, quotes); }, $("#b-err"));
-    $("#mark-ready").onclick = (e) => busy(e.target, "Saving…", async () => { await markReady(c, q?.title ?? "your tool"); await chatDetail(c.id); }, $("#ready-err"));
-    return;
+  const { data: tool } = await sb.from("tools").select("*").eq("chat_id", c.id).eq("kind", "app").maybeSingle(); // empty until update-9.sql is run
+  await appPanel(el, { tool, prospectId: c.prospect_id, chat: c, start: { name: q?.title ?? goodRec(c.recommendation)?.tool_name ?? "", description: q?.description ?? goodRec(c.recommendation)?.new_version ?? "", trial_days: q?.trial_days ?? 14 }, done: () => chatDetail(c.id) });
+}
+
+const openLink = (slug) => `${location.origin}${location.pathname.replace(/[^/]*$/, "")}app.html#open/${slug}`;
+const JOB_EVERY = [["", "No automatic job from Ä2mate"], ["15", "Every 15 minutes"], ["60", "Every hour"], ["360", "Every 6 hours"], ["1440", "Once a day"]];
+async function appPanel(el, { tool, prospectId, chat, start = {}, done }) {
+  let key = "", given = null;
+  if (tool) {
+    key = (await sb.from("app_keys").select("key").eq("tool_id", tool.id).maybeSingle()).data?.key ?? "";
+    if (prospectId) given = (await sb.from("tool_access").select("*").eq("tool_id", tool.id).eq("prospect_id", prospectId).maybeSingle()).data;
   }
-  el.innerHTML = `<div class="card">
-      <div class="row" style="justify-content:space-between;align-items:baseline"><h3 style="margin:0">${esc(sp.name)}</h3>${given ? `<span class="pill subscribed">given to customer</span>` : `<span class="pill trial">not given yet</span>`}</div>
-      <p style="margin:6px 0 14px">${esc(sp.description)}</p>
-      ${sp.needs_outside_connection ? `<div class="notice" style="border-left-color:#f59e0b"><b>Heads up:</b> ${esc(sp.connection_note)}</div>` : ""}
-      <dl class="answers-dl"><dt>They fill in</dt><dd>${sp.fields.map((f) => esc(f.label)).join(", ")}</dd>
-        <dt>They get back</dt><dd>${sp.output_kind === "table" ? `A table: ${sp.columns.map(esc).join(", ")}` : "Written text"}</dd>
-        <dt>Time saved</dt><dd>About ${esc(Math.round(sp.minutes_saved_per_use || 0))} minutes each use (used for their hours-saved report)</dd></dl>
-      <details style="margin-top:10px"><summary class="small muted">What Gemini is told to do each time</summary><p class="small" style="white-space:pre-wrap">${esc(sp.instructions)}</p></details>
-    </div>
-    <h3>Try it</h3><p class="small muted" style="margin-top:0">Filled in with a made-up example. Change it or paste something real.</p><div id="b-try"></div>
-    <h3>Change something</h3>
-    <form id="b-change" class="card" style="display:grid;gap:10px"><textarea name="change" required placeholder="In plain words, e.g. add a column for the tenant's phone number, or make replies shorter"></textarea>
-      <div class="right"><span class="err small"></span><button class="ghost">Update the tool</button></div></form>
-    ${given ? `<div class="card"><b>✓ Given to the customer</b> <span class="small muted">${fmt(given.trial_started_at)}. Free trial until ${new Date(given.trial_ends_at).toLocaleDateString()}. It's on their My tools page.</span></div>`
-      : `<div class="card pick"><span>Happy with it? This starts their ${esc(tool.trial_days)}-day free trial, puts the tool on their <b>My tools</b> page and sends them a message.</span>
-          <span><span class="err small" id="give-err"></span> <button id="b-give">Give it to the customer</button></span></div>`}`;
-  ToolRunner($("#b-try"), { ...sp, slug: tool.slug }, null, { test: true, example: sp.example, button: "Try it" });
-  $("#b-change").onsubmit = (e) => {
+  const v = (k) => esc(tool?.[k] ?? start[k] ?? "");
+  const fnUrl = `${SUPABASE_URL.replace(/\/$/, "")}/functions/v1/api`;
+  el.innerHTML = `
+    ${tool ? `<div class="card"><div class="row" style="justify-content:space-between;align-items:baseline"><h3 style="margin:0">${esc(tool.name)}</h3>${given ? `<span class="pill subscribed">in their account</span>` : `<span class="pill trial">not given yet</span>`}</div>
+      ${given ? `<p class="small muted" style="margin:6px 0 0">${given.status === "trial" ? `Free trial until ${new Date(given.trial_ends_at).toLocaleDateString()}.` : `Status: ${esc(given.status)}.`}${tool.job_url ? ` Last automatic job: ${given.last_job_at ? `${fmt(given.last_job_at)}, ${esc(given.last_job_result ?? "")}` : "not run yet"}.` : ""}</p>
+        <div class="right" style="margin-top:8px">${tool.job_url ? `<button class="ghost small" id="app-job">Run the job now</button>` : ""}<a class="small" href="${esc(openLink(tool.slug))}" target="_blank" rel="noopener">Open it as they would ↗</a></div><div class="small" id="app-job-out"></div>` : ""}
+    </div>` : `<div class="card explain"><b>How delivery works.</b> You build their 2.0 software yourself and put it online. Then fill this in: it appears in their account with an <b>Open</b> button, your tutorial and steps to install it on their computer or phone. Ä2mate checks their trial or subscription every time it opens and before every automatic job.</div>`}
+    <form id="app-form" class="card" style="display:grid;gap:12px">
+      <label class="fld"><span class="small muted">Name the customer sees</span><input name="name" required value="${v("name")}"></label>
+      <label class="fld"><span class="small muted">What it does (one or two sentences)</span><textarea name="description" style="min-height:60px">${v("description")}</textarea></label>
+      <label class="fld"><span class="small muted">Your app's link (https://…). You can add it later if it's not online yet.</span><input name="app_url" type="url" placeholder="https://oakline.yourdomain.com" value="${v("app_url")}"></label>
+      <label class="fld"><span class="small muted">Tutorial they see the first time they open it (plain text, steps on new lines)</span><textarea name="tutorial" style="min-height:110px" placeholder="1. Connect your inbox…">${v("tutorial")}</textarea></label>
+      <label class="fld"><span class="small muted">Tutorial video link (optional)</span><input name="video_url" type="url" placeholder="https://…" value="${v("video_url")}"></label>
+      <div class="row" style="gap:12px">
+        <label class="fld" style="flex:2"><span class="small muted">Automatic job link (optional; Ä2mate calls it on a schedule)</span><input name="job_url" type="url" placeholder="https://…/job" value="${v("job_url")}"></label>
+        <label class="fld" style="flex:1"><span class="small muted">How often</span><select name="job_every_min">${JOB_EVERY.map(([m, t]) => `<option value="${m}" ${String(tool?.job_every_min ?? "") === m ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <label class="fld" style="flex:1"><span class="small muted">Free trial days</span><input name="trial_days" type="number" min="1" max="90" value="${v("trial_days") || 14}"></label>
+      </div>
+      <div class="right"><span class="err small"></span>
+        ${tool ? `<button class="ghost">Save changes</button>` : ""}
+        ${!given && prospectId ? `<button data-start="1">${tool ? "Give it to the customer" : "Add it and start their free trial"}</button>` : ""}</div>
+    </form>
+    ${tool ? `<details class="card" ${key && !given ? "open" : ""}><summary><b>Plug your app into Ä2mate</b> <span class="small muted">(for you or your AI coding assistant)</span></summary>
+      <p class="small">Paste these into your app's <b>server</b> settings. Never put the key in a web page.</p>
+      ${[["Ä2mate check URL", fnUrl], ["App key (secret)", key], ["Open link (for the installed icon)", openLink(tool.slug)]].map(([l, x]) => `<div class="g-copy"><span class="small muted">${l}</span><code>${esc(x)}</code><button type="button" class="ghost small" data-copy="${esc(x)}">Copy</button></div>`).join("")}
+      <ol class="small" style="line-height:1.6">
+        <li><b>When they open it:</b> your link gets <code>?a2m=PASS</code>. Your server POSTs <code>{"action":"app_check","token":"PASS"}</code> to the check URL with header <code>x-app-key: KEY</code>. Answer 200 with <code>ok: true</code> = let them in (you get <code>customer.id</code> and <code>customer.company</code>). Anything else = show "Open this from your Ä2mate account".</li>
+        <li><b>Before every automatic job:</b> POST <code>{"action":"app_check","customer":"CUSTOMER_ID"}</code> the same way and skip the job unless <code>ok: true</code>.</li>
+        <li><b>Jobs Ä2mate starts (optional):</b> your job link gets a POST with <code>{customer, company, access, config}</code> and header <code>x-a2mate-key: KEY</code>. Check the header matches. It's only called while their access is active.</li>
+        <li><b>Installable:</b> add a web app manifest (name, icons, start_url) and a service worker, so they can install it on a computer or phone. When there's no valid session (like opening from the icon), send them to the Open link above. It checks access and sends them back with a fresh pass.</li>
+        <li>Keep the important work and their data on your server. If access ends, keep their data 30 days and offer a download.</li>
+      </ol>
+      <pre class="small" style="white-space:pre-wrap;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px">// Node / Deno example (server side)
+const r = await fetch(A2MATE_CHECK_URL, { method: "POST",
+  headers: { "content-type": "application/json", "x-app-key": process.env.A2MATE_APP_KEY },
+  body: JSON.stringify({ action: "app_check", token: passFromUrl }) });
+const a = await r.json();
+if (!r.ok || !a.ok) return showLocked(a.error ?? a.state);
+startSession(a.customer.id, a.customer.company);</pre>
+    </details>` : ""}`;
+  el.querySelectorAll("[data-copy]").forEach((b) => (b.onclick = async () => { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copied ✓"; setTimeout(() => (b.textContent = "Copy"), 1500); }));
+  const form = $("#app-form", el);
+  let startNow = false;
+  form.querySelectorAll("button").forEach((b) => (b.onclick = () => (startNow = !!b.dataset.start)));
+  form.onsubmit = (e) => {
     e.preventDefault();
-    busy($("button", e.target), "Updating…", async () => { await api("build_tool", { chatId: c.id, change: e.target.change.value }); await buildPanel(c, quotes); }, $(".err", e.target));
+    const btn = e.submitter ?? $("button", form), f = Object.fromEntries(new FormData(form));
+    busy(btn, startNow ? "Starting their trial…" : "Saving…", async () => {
+      await api("save_app", { ...f, toolId: tool?.id, prospectId, chatId: chat?.id, start: startNow });
+      if (startNow && chat && !chat.ready_at) await markReady(chat, f.name);
+      await done();
+    }, $(".err", form));
   };
-  const g = $("#b-give");
-  if (g) g.onclick = () => busy(g, "Starting their trial…", async () => {
-    await api("grant", { toolId: tool.id, prospectId: c.prospect_id, days: tool.trial_days });
-    await sb.from("tool_access").update({ minutes_per_run: Math.round(sp.minutes_saved_per_use || 0) || null }).eq("tool_id", tool.id).eq("prospect_id", c.prospect_id);
-    if (!c.ready_at) await markReady(c, sp.name);
-    await chatDetail(c.id);
-  }, $("#give-err"));
+  const jb = $("#app-job", el);
+  if (jb) jb.onclick = () => busy(jb, "Running…", async () => { const r = await api("run_job", { accessId: given.id }); $("#app-job-out", el).textContent = `Ran ${r.ran}, skipped ${r.skipped}.`; await done(); }, $("#app-job-out", el));
 }
 
 async function chatDetail(id) {
@@ -1554,7 +1655,7 @@ async function chatDetail(id) {
       <button type="button" data-tab="need">1. What they need</button>
       <button type="button" data-tab="price">2. Price</button>
       <button type="button" data-tab="quote">3. Send quote${(quotes ?? []).length ? " ✓" : ""}</button>
-      ${accepted ? `<button type="button" data-tab="build">4. Build the tool${c.ready_at ? " ✓" : ""}</button>` : ""}
+      ${accepted ? `<button type="button" data-tab="build">4. Deliver the software${c.ready_at ? " ✓" : ""}</button>` : ""}
     </div>
     <section data-pane="need">
       ${hasErr ? `<div class="notice" style="border-left-color:#dc2626">The assistant couldn't answer at one point in this chat: ${esc(niceErr((c.transcript.find((t) => t.role === "error") || {}).content))}</div>` : ""}
@@ -1578,11 +1679,10 @@ async function chatDetail(id) {
     </section>
     <section data-pane="quote" hidden>
       ${c.prospect_id ? quotePanel(c, quotes ?? [], start) : `<p class="muted small">This request isn't linked to a company.</p>`}
-      ${accepted ? `<div class="card pick"><span><b>They accepted.</b> Next, build the tool they'll use.</span><button type="button" data-next="build">Next: build the tool →</button></div>`
-        : `<p class="small muted">After they accept, step 4 appears: you build the tool and give it to them.</p>`}
+      ${accepted ? `<div class="card pick"><span><b>They accepted.</b> Next, build their software and deliver it.</span><button type="button" data-next="build">Next: deliver the software →</button></div>`
+        : `<p class="small muted">After they accept, step 4 appears: you add the software you built, and it shows in their account.</p>`}
     </section>
     <section data-pane="build" hidden>
-      <div class="card explain"><b>What's the tool?</b> It's what the customer uses every day after their trial starts: a page in their account where they paste in their work (an email, a list, a form) and get it back done, like a sorted table or a written reply. Press the button and Gemini sets it up from what they told you. You try it here first, then give it to them.</div>
       <div id="build"><p class="muted small">Loading…</p></div>
     </section>`;
   const show = (t) => {
@@ -1642,13 +1742,16 @@ async function tools() {
     <table><thead><tr><th>Tool</th><th>Slug</th><th>In trial</th><th>Subscribed</th><th>Expired</th></tr></thead><tbody>
     ${(data ?? []).map((t) => {
       const n = (s) => t.tool_access.filter((a) => a.status === s).length;
-      return `<tr><td><a href="#tool/${t.id}">${esc(t.name)}</a><div class="small muted">${esc(t.description)}</div></td><td class="small">${esc(t.slug)}</td><td>${n("trial")}</td><td>${n("subscribed")}</td><td>${n("expired")}</td></tr>`;
+      return `<tr><td><a href="#tool/${t.id}">${esc(t.name)}</a>${t.kind === "app" ? ` <span class="pill" style="background:#efe7ff;color:#6d28d9">your software</span>` : ""}<div class="small muted">${esc(t.description)}</div></td><td class="small">${esc(t.slug)}</td><td>${n("trial")}</td><td>${n("subscribed")}</td><td>${n("expired")}</td></tr>`;
     }).join("")}</tbody></table>
     <h2>Publish a tool</h2>
     ${unpublished.length ? `<form id="publish" class="card row">
         <select name="slug">${unpublished.map((s) => `<option value="${s.slug}">${esc(s.name)} (${s.slug})</option>`).join("")}</select>
         <input name="trial_days" type="number" value="14" min="1"><button>Publish</button></form>`
-      : `<p class="muted small">Every tool in the Edge Function is published. Add a new one to the TOOLS list there.</p>`}`;
+      : `<p class="muted small">Every tool in the Edge Function is published. Add a new one to the TOOLS list there.</p>`}
+    <p class="small muted">Software you build for a customer is added from their request (step 4), and shows here too.</p>
+    <div id="partners"></div>`;
+  partnersSection($("#partners"));
   const form = $("#publish");
   if (form) form.onsubmit = async (e) => {
     e.preventDefault();
@@ -1656,6 +1759,31 @@ async function tools() {
     const { error } = await sb.from("tools").insert({ slug: s.slug, name: s.name, description: s.description, trial_days: Number(f.trial_days) || 14 });
     if (error) alert(error.message); else tools();
   };
+}
+
+// Partner software: outside products you recommend on your site, with your partner (commission) link.
+// Only the ones you switch on show on the home page, under a clear note about commissions.
+async function partnersSection(el) {
+  const { data: rows, error } = await sb.from("partners").select("*").order("created_at");
+  if (error) { el.innerHTML = `<h2>Partner software</h2><p class="small muted">Run <b>update-9.sql</b> again in Supabase to turn this on.</p>`; return; }
+  el.innerHTML = `<h2>Partner software</h2>
+    <p class="small muted" style="margin-top:0">Outside products that work well with what you build. Add your partner or referral link once you've joined their program. Switched-on ones show on your home page under "Works well with", with a note that you may earn a commission.</p>
+    ${(rows ?? []).map((r) => `<div class="card prob"><div><b>${esc(r.name)}</b> <span class="small muted">${esc(r.category ?? "")}</span><div class="small">${esc(r.description ?? "")}</div>${r.url ? `<a class="small" href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.url)}</a>` : `<span class="small muted">No partner link yet</span>`}</div>
+      <div class="prob-btns"><label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-pon="${r.id}" ${r.active ? "checked" : ""} ${r.url ? "" : "disabled"}> On my site</label><button class="ghost small" data-pdel="${r.id}">Remove</button></div></div>`).join("") || `<p class="small muted">None yet.</p>`}
+    <form id="p-add" class="card" style="display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
+      <input name="name" placeholder="Name, e.g. Calendly" required><input name="category" placeholder="Category, e.g. Scheduling">
+      <input name="url" type="url" placeholder="Your partner link (https://…)"><input name="description" placeholder="What it does, one line" style="grid-column:1/-1">
+      <div class="right" style="grid-column:1/-1"><button class="ghost">Add partner</button></div></form>
+    <div class="card"><div class="row" style="justify-content:space-between;align-items:center"><span class="small"><b>Ask Gemini</b> which outside software would plug in best, based on your 20 industries and recent requests.</span><button class="ghost" id="p-ask">Ask Gemini</button></div><div id="p-ideas"></div></div>`;
+  const add = async (row) => { const { error } = await sb.from("partners").insert(row); if (error) return alert(error.message); partnersSection(el); };
+  $("#p-add", el).onsubmit = (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); add({ name: f.name.trim(), category: f.category.trim(), url: f.url.trim() || null, description: f.description.trim() }); };
+  el.querySelectorAll("[data-pon]").forEach((x) => (x.onchange = async () => { await sb.from("partners").update({ active: x.checked }).eq("id", x.dataset.pon); }));
+  el.querySelectorAll("[data-pdel]").forEach((x) => (x.onclick = async () => { if (!confirm("Remove this partner?")) return; await sb.from("partners").delete().eq("id", x.dataset.pdel); partnersSection(el); }));
+  $("#p-ask", el).onclick = (e) => busy(e.target, "Gemini is thinking…", async () => {
+    const r = await api("partner_ideas");
+    $("#p-ideas", el).innerHTML = (r.ideas ?? []).map((x, i) => `<div class="prob"><div><b>${esc(x.name)}</b> <span class="small muted">${esc(x.category)}</span><div class="small">${esc(x.why)}</div><div class="small muted">${esc((x.industries ?? []).join(", "))} · Check: ${esc(x.check)}</div></div><div class="prob-btns"><button class="ghost small" data-idea="${i}">Add</button></div></div>`).join("");
+    $("#p-ideas", el).querySelectorAll("[data-idea]").forEach((b) => (b.onclick = () => { const x = r.ideas[b.dataset.idea]; add({ name: x.name, category: x.category, description: x.why.slice(0, 200) }); }));
+  }, $("#p-ideas", el));
 }
 
 async function toolDetail(id, testProspect) {
@@ -1669,6 +1797,7 @@ async function toolDetail(id, testProspect) {
   const { data: cands } = await sb.from("prospects").select("id, company_name, status").in("status", ["chat_started", "replied", "trial", "subscribed"]).order("company_name");
   main.innerHTML = `<h1>${esc(tool.name)}</h1>
     <p class="muted">${esc(tool.description)} · <code>${esc(tool.slug)}</code> · ${tool.trial_days}-day trial · price comes from each customer's accepted quote</p>
+    ${tool.kind === "app" ? `<div id="app-edit"></div>` : ""}
     <h2>Start a trial</h2>
     <form id="grant" class="card row">
       <select name="prospectId" required>${(cands ?? []).filter((c) => !has.has(c.id)).map((c) => `<option value="${c.id}">${esc(c.company_name)} (${c.status})</option>`).join("")}</select>
@@ -1688,7 +1817,7 @@ async function toolDetail(id, testProspect) {
             ? `<textarea name="${f.name}" placeholder="${esc(f.label)}" style="min-height:60px">${esc(a.config?.[f.name])}</textarea>`
             : `<input name="${f.name}" placeholder="${esc(f.label)}" value="${esc(a.config?.[f.name])}">`).join("")}
           <button class="ghost small">Save</button></form>` : `<span class="muted small">none</span>`}</td>
-      <td><a href="#tool/${id}/test/${a.prospect_id}">Test as client</a></td></tr>`).join("")}</tbody></table>
+      <td>${tool.kind === "app" ? `<span class="small">${tool.job_url ? `Last job: ${a.last_job_at ? `${fmt(a.last_job_at)}<br>${esc(a.last_job_result ?? "")}` : "not run yet"}` : ""}</span>` : `<a href="#tool/${id}/test/${a.prospect_id}">Test as client</a>`}</td></tr>`).join("")}</tbody></table>
     ${testProspect && spec ? `<h2>Test run</h2><div id="runner"></div>` : ""}`;
 
   $("#grant").onsubmit = (e) => {
@@ -1708,6 +1837,7 @@ async function toolDetail(id, testProspect) {
     if (error) alert(/minutes_per_run/.test(error.message) ? "Run update-7.sql in Supabase first." : error.message); else $("button", form).textContent = "Saved";
   }));
   if (testProspect && spec) ToolRunner($("#runner"), spec, testProspect);
+  if (tool.kind === "app") appPanel($("#app-edit"), { tool, prospectId: null, done: () => toolDetail(id) });
 }
 
 // =====================================================================
@@ -1772,13 +1902,58 @@ async function profileView(user, isNew) {
   };
 }
 
+// Same rule as the server: 7 days to fix a failed payment, then locked; data kept 30 days after access ends.
+function accessInfo(a) {
+  const day = 86400000, now = Date.now();
+  if (a.status === "subscribed") {
+    if (!a.payment_failed_at) return { ok: true, state: "subscribed" };
+    const due = new Date(a.payment_failed_at).getTime() + 7 * day;
+    return now < due ? { ok: true, state: "payment_failed", payBy: due } : { ok: false, state: "payment_failed", keptUntil: due + 30 * day };
+  }
+  if (a.status === "trial" && new Date(a.trial_ends_at).getTime() > now) return { ok: true, state: "trial" };
+  return { ok: false, state: "ended", keptUntil: new Date(a.ended_at ?? a.trial_ends_at).getTime() + 30 * day };
+}
+function accessNote(a) {
+  const i = accessInfo(a), d = (t) => new Date(t).toLocaleDateString();
+  if (i.state === "payment_failed" && i.ok) return `<div class="small err" style="margin-top:4px">Your last payment didn't go through. Update your card under <b>Billing</b> by ${d(i.payBy)} to keep using it.</div>`;
+  if (!i.ok) return `<div class="small" style="margin-top:4px"><b>Access has ended.</b> Your data is kept until ${d(i.keptUntil)}. ${i.state === "payment_failed" ? "Update your card under Billing" : "Subscribe"} to pick up where you left off, or message us for a copy of your data.</div>`;
+  return "";
+}
+
 async function clientRoute(user) {
   const [view, slug] = location.hash.slice(1).split("/");
   msgListener = null;
   if (view === "profile") return profileView(user, false);
   if (view === "messages") return threadView(user.prospect_id, "client", user.id, `<h1>Messages</h1><p class="muted small">Talk with the Ä2mate team about your requests and tools. You'll see a red number at the top when there's something new.</p>`);
   const { data: rows } = await sb.from("tool_access").select("*, tools(*)").eq("prospect_id", user.prospect_id);
-  const active = (a) => a.status === "subscribed" || (a.status === "trial" && new Date(a.trial_ends_at) > Date.now());
+  const active = (a) => accessInfo(a).ok;
+
+  // From the installed icon or the Open button: check access on the server, then go to the software.
+  if (view === "open") {
+    main.innerHTML = `<div class="card center-card"><p>Opening…</p><div class="err small" id="open-err"></div></div>`;
+    try { location.replace((await api("open_app", { slug })).url); }
+    catch (e) { $("#open-err").innerHTML = `${esc(e.message)}<br><a href="app.html">Back to My tools</a>`; }
+    return;
+  }
+  // Tutorial and install steps (shown before the first open).
+  if (view === "guide") {
+    const a = (rows ?? []).find((r) => r.tools.slug === slug);
+    if (!a) return (main.innerHTML = notice("Not found."));
+    localStorage.setItem(`a2m-guide-${slug}`, "1");
+    const t = a.tools;
+    main.innerHTML = `<p class="small"><a href="app.html">← My tools</a></p><h1>${esc(t.name)}</h1><p class="muted">${esc(t.description)}</p>
+      <div class="card"><h2 style="margin-top:0">Getting started</h2>
+        ${t.tutorial ? `<div style="white-space:pre-wrap;line-height:1.6">${esc(t.tutorial)}</div>` : `<p class="muted">Open it and follow the steps on screen. Message us any time if you get stuck.</p>`}
+        ${/^https:/.test(t.video_url ?? "") ? `<p><a href="${esc(t.video_url)}" target="_blank" rel="noopener">▶ Watch the tutorial video</a></p>` : ""}
+        ${active(a) ? `<div class="right"><a href="#open/${esc(slug)}"><button>Open ${esc(t.name)}</button></a></div>` : ""}</div>
+      <div class="card"><h2 style="margin-top:0">Install it like regular software</h2>
+        <p class="small muted" style="margin-top:0">First open it with the button above, then:</p>
+        <dl class="answers-dl"><dt>Computer</dt><dd>In Chrome or Edge, click the install icon at the right end of the address bar (a screen with a down arrow), then <b>Install</b>.</dd>
+          <dt>Android</dt><dd>In Chrome, tap the <b>⋮</b> menu, then <b>Add to Home screen</b> or <b>Install app</b>.</dd>
+          <dt>iPhone / iPad</dt><dd>In Safari, tap the <b>Share</b> button, then <b>Add to Home Screen</b>.</dd></dl>
+        <p class="small muted">The icon works while your trial or subscription is active. If it asks you to sign in, sign in to your Ä2mate account and it opens.</p></div>`;
+    return;
+  }
 
   if (view === "tool") {
     const a = (rows ?? []).find((r) => r.tools.slug === slug);
@@ -1815,11 +1990,14 @@ async function clientRoute(user) {
     ${qs.get("subscribed") ? notice("Thanks — your subscription is active.") : ""}<div class="err small" id="err"></div>
     ${(rows ?? []).map((a) => `<div class="card"><div class="row" style="align-items:center">
       <div style="flex:3"><b>${esc(a.tools.name)}</b> ${pill(a.status)}
-        <div class="small muted">${esc(a.tools.description)}${a.status === "trial" ? ` · Free trial: ${daysLeft(a.trial_ends_at)} days left` : ""}${a.status === "expired" ? " · Trial ended. Subscribe to keep using it." : ""}</div>
+        <div class="small muted">${esc(a.tools.description)}${a.status === "trial" && active(a) ? ` · Free trial: ${daysLeft(a.trial_ends_at)} days left` : ""}</div>
+        ${accessNote(a)}
         ${uses(a) ? `<div class="small" style="margin-top:4px">Used ${uses(a)} time${uses(a) === 1 ? "" : "s"} in ${monthName}${a.minutes_per_run ? ` · about ${hrs(uses(a) * a.minutes_per_run)} saved (estimate)` : ""}</div>` : ""}</div>
       <div class="right" style="flex:0 0 auto">
-        ${active(a) ? `<a href="#tool/${esc(a.tools.slug)}"><button>Open</button></a>` : ""}
-        ${a.status !== "subscribed" ? `<button class="ghost" data-pay="checkout" data-slug="${esc(a.tools.slug)}">${priceOf(a) ? `Keep it: ${priceOf(a)}` : "It works — subscribe"}</button>`
+        ${active(a) ? (a.tools.kind === "app"
+          ? `<a href="#${localStorage.getItem(`a2m-guide-${a.tools.slug}`) ? "open" : "guide"}/${esc(a.tools.slug)}"><button>Open</button></a><a href="#guide/${esc(a.tools.slug)}"><button class="ghost">Tutorial and install</button></a>`
+          : `<a href="#tool/${esc(a.tools.slug)}"><button>Open</button></a>`) : ""}
+        ${a.status !== "subscribed" ? `<button class="${active(a) ? "ghost" : ""}" data-pay="checkout" data-slug="${esc(a.tools.slug)}">${priceOf(a) ? `Keep it: ${priceOf(a)}` : "It works — subscribe"}</button>`
           : `<button class="ghost" data-pay="portal" data-slug="${esc(a.tools.slug)}">Billing</button>`}
       </div></div></div>`).join("") || `<div class="card"><b>No tools yet.</b><p class="muted small" style="margin:6px 0 0">Tell us what you'd like built and we'll set up your free trial. <a href="index.html#chat">Start the conversation</a></p></div>`}`;
   document.querySelectorAll("[data-pay]").forEach((b) => (b.onclick = () =>
