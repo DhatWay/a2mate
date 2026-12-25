@@ -660,7 +660,7 @@ async function overview() {
 // LAUNCH CHECKLIST: ticks itself when the site can see a step is done; tap to tick the rest.
 // Secret values stay in Supabase; this only asks the server whether each one is set.
 // =====================================================================
-const SERVER_VERSION = "gemini-14";
+const SERVER_VERSION = "gemini-15";
 // Progress (where you are, ticks, your domain and Zoho address) is saved in the database so it
 // survives the move to your own domain. Secret values are never typed here: only into Supabase.
 let LP = null;
@@ -671,7 +671,7 @@ async function loadProgress() {
   return LP;
 }
 async function saveProgress() {
-  const { _db, ...v } = LP;
+  const { _db, secretSuggestion, ...v } = LP; // the suggested APP_SECRET is never saved anywhere
   localStorage.setItem("a2mate-launch", JSON.stringify(v));
   if (_db) await sb.from("autopilot").update({ launch: v }).eq("id", 1);
 }
@@ -682,7 +682,7 @@ async function launchState() {
   const k = h?.keys ?? {};
   const has = async (table, col = "id") => !(await sb.from(table).select(col).limit(1)).error;
   const [q, ap, spec, ready, launchCol, subs, firstSent] = await Promise.all([
-    has("quotes"), sb.from("autopilot").select("*").eq("id", 1).maybeSingle(), has("tools", "spec"), has("chats", "ready_at"), has("autopilot", "launch"),
+    has("quotes"), sb.from("autopilot").select("*").eq("id", 1).maybeSingle(), has("tools", "kind"), has("chats", "ready_at"), has("partners"),
     sb.from("subscriptions").select("id", { count: "exact", head: true }),
     sb.from("outreach_emails").select("sent_at").eq("status", "sent").order("sent_at").limit(1).maybeSingle(),
   ]);
@@ -698,7 +698,7 @@ async function launchState() {
   const secretStep = (name, value, valueNote) => ({ t: `Tap <b>Add new secret</b>. Name: <b>${name}</b>. Value: ${valueNote}. Then <b>Save</b>.`, url: `${SB}/functions/secrets`, label: "Open Supabase secrets", copy: [["Name", name], ...(value ? [["Value", value]] : [])] });
   const items = [
     { id: "db", title: "Update your database", when: "Now (free)", done: q && !!a && spec && ready && launchCol,
-      miss: !launchCol ? "update-9.sql hasn't been run (or needs running again)." : !spec ? "update-9.sql hasn't been run." : !a ? "update-8.sql hasn't been run." : !q || !ready ? "update-7.sql hasn't been run." : "",
+      miss: !a ? "update-8.sql hasn't been run." : !q || !ready ? "update-7.sql hasn't been run." : !spec || !launchCol ? "The newest update-9.sql hasn't been run yet (run it again; it's safe)." : "",
       actions: [
         { t: "Open a new SQL query in Supabase. Paste all of <b>update-7.sql</b> from the files I sent, then tap <b>Run</b>.", url: `${SB}/sql/new`, label: "Open SQL editor" },
         { t: "Open another new query. Paste all of <b>update-8.sql</b>, then <b>Run</b>.", url: `${SB}/sql/new`, label: "Open SQL editor" },
@@ -706,6 +706,15 @@ async function launchState() {
     { id: "server", title: "Update the server code", when: "Now (free)", done: h?.version === SERVER_VERSION,
       miss: h ? `The live server is ${h.version ?? "an old version"}, not ${SERVER_VERSION}.` : "Can't reach the server.",
       actions: [{ t: `Tap the function named <b>api</b>, then <b>Code</b>. Select everything, delete it, paste the newest <b>edge-function-api.ts</b>, then tap <b>Deploy</b>.`, url: `${SB}/functions`, label: "Open Edge Functions" }] },
+    { id: "keys", title: "Add the basic server keys", when: "Now (free)", done: !!(k.APP_URL && k.APP_SECRET && k.GEMINI_API_KEY && k.TAVILY_API_KEY),
+      miss: `Missing in Supabase secrets: ${["APP_URL", "APP_SECRET", "GEMINI_API_KEY", "TAVILY_API_KEY"].filter((x) => !k[x]).join(", ")}.`,
+      actions: [
+        secretStep("APP_URL", location.origin + location.pathname.replace(/\/[^/]*$/, ""), "your site's address (skip if it's already there)"),
+        secretStep("APP_SECRET", LP.secretSuggestion ??= Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, "0")).join(""), "a long random string (use the one below). It signs the links in your emails"),
+        { t: "Create a Gemini API key (free) and copy it.", url: "https://aistudio.google.com/apikey", label: "Open Google AI Studio" },
+        secretStep("GEMINI_API_KEY", "", "paste the Gemini key"),
+        { t: "Sign in to Tavily (free plan) and copy your API key from the dashboard.", url: "https://app.tavily.com", label: "Open Tavily" },
+        secretStep("TAVILY_API_KEY", "", "paste the Tavily key")] },
     { id: "schedule", title: "Connect the outreach autopilot", when: "Now (free)", done: !!a?.fn_url && !!a?.last_run,
       miss: a?.fn_url ? "Connected. Waiting for the first run (within 3 hours). You can press Run now on Outreach." : "Open the Outreach page once.",
       actions: [{ t: "Open <b>Outreach</b> once. That connects the schedule. Press <b>Run now</b> if you want to see it work (nothing is sent).", url: "#outreach", label: "Open Outreach", same: true }] },
@@ -1582,7 +1591,7 @@ async function appPanel(el, { tool, prospectId, chat, start = {}, done }) {
   el.innerHTML = `
     ${tool ? `<div class="card"><div class="row" style="justify-content:space-between;align-items:baseline"><h3 style="margin:0">${esc(tool.name)}</h3>${given ? `<span class="pill subscribed">in their account</span>` : `<span class="pill trial">not given yet</span>`}</div>
       ${given ? `<p class="small muted" style="margin:6px 0 0">${given.status === "trial" ? `Free trial until ${new Date(given.trial_ends_at).toLocaleDateString()}.` : `Status: ${esc(given.status)}.`}${tool.job_url ? ` Last automatic job: ${given.last_job_at ? `${fmt(given.last_job_at)}, ${esc(given.last_job_result ?? "")}` : "not run yet"}.` : ""}</p>
-        <div class="right" style="margin-top:8px">${tool.job_url ? `<button class="ghost small" id="app-job">Run the job now</button>` : ""}<a class="small" href="${esc(openLink(tool.slug))}" target="_blank" rel="noopener">Open it as they would ↗</a></div><div class="small" id="app-job-out"></div>` : ""}
+        <div class="right" style="margin-top:8px">${tool.job_url ? `<button class="ghost small" id="app-job">Run the job now</button>` : ""}${tool.app_url ? `<button class="ghost small" id="app-open">Open it as they would ↗</button>` : ""}</div><div class="small" id="app-job-out"></div>` : ""}
     </div>` : `<div class="card explain"><b>How delivery works.</b> You build their 2.0 software yourself and put it online. Then fill this in: it appears in their account with an <b>Open</b> button, your tutorial and steps to install it on their computer or phone. Ä2mate checks their trial or subscription every time it opens and before every automatic job.</div>`}
     <form id="app-form" class="card" style="display:grid;gap:12px">
       <label class="fld"><span class="small muted">Name the customer sees</span><input name="name" required value="${v("name")}"></label>
@@ -1630,6 +1639,8 @@ startSession(a.customer.id, a.customer.company);</pre>
       await done();
     }, $(".err", form));
   };
+  const ob = $("#app-open", el);
+  if (ob) ob.onclick = () => busy(ob, "Opening…", async () => { window.open((await api("open_app", { slug: tool.slug, prospectId })).url, "_blank", "noopener"); }, $("#app-job-out", el));
   const jb = $("#app-job", el);
   if (jb) jb.onclick = () => busy(jb, "Running…", async () => { const r = await api("run_job", { accessId: given.id }); $("#app-job-out", el).textContent = `Ran ${r.ran}, skipped ${r.skipped}.`; await done(); }, $("#app-job-out", el));
 }
